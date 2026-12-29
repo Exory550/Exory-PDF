@@ -56,6 +56,8 @@ class MainActivity : Activity() {
         button("Putar tampilan") { turn = (turn + 90) % 360; refresh() }
         button("Tandai") { mark() }
         button("Bookmark") { choose("Bookmark", marks()) }
+        button("Pena") { annotate(false) }
+        button("Stabilo") { annotate(true) }
         button("Putar halaman") { val p = current(); edit { it.getPage(p).apply { rotation = (rotation + 90) % 360 } } }
         button("Hapus halaman") { delete() }
         button("Gabung") { pick(MERGE, Intent.ACTION_OPEN_DOCUMENT) }
@@ -211,6 +213,18 @@ class MainActivity : Activity() {
             }
             runOnUiThread { close(); out.renameTo(work); show(page) }
         }
+    }
+
+    private fun annotate(marker: Boolean) {
+        val index = current()
+        val bitmap = renderer!!.openPage(index).use { p ->
+            val width = 1440
+            Bitmap.createBitmap(width, width * p.height / p.width, Bitmap.Config.ARGB_8888).also {
+                it.eraseColor(Color.WHITE)
+                p.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            }
+        }
+        drawOn(bitmap, marker) { strokes -> edit { writeStrokes(it, index, strokes, marker) } }
     }
 
     private fun delete() {
