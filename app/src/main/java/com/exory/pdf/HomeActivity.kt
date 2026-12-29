@@ -45,7 +45,7 @@ fun Activity.ink() =
 fun Activity.applyTheme(): Boolean {
     languageChoice = settings().getInt("bahasa", 0)
     val you = settings().getInt("tema", 0) == 4
-    setTheme(if (you) { if (isDark()) android.R.style.Theme_DeviceDefault_NoActionBar else android.R.style.Theme_DeviceDefault_Light_NoActionBar }
+    setTheme(if (you) { if (isDark()) R.style.You_Dark else R.style.You_Light }
         else if (isDark()) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar)
     if (settings().getInt("tema", 0) == 3)
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK))
@@ -55,9 +55,9 @@ fun Activity.applyTheme(): Boolean {
 }
 
 class HomeActivity : Activity() {
-    private var query = ""
-    private var pinnedOnly = false
-    private var recentOnly = false
+    // "" = beranda; "all", "recent", "pinned" = halaman yang dibuka dari menu
+    private var section = ""
+    private lateinit var navigation: LinearLayout
     private fun trash() = File(filesDir, "trash").apply { mkdirs() }
     private lateinit var list: ListView
     private var files = listOf<File>()
@@ -66,12 +66,9 @@ class HomeActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         shownDark = applyTheme()
         shownLanguage = languageChoice
+        shownTheme = settings().getInt("tema", 0)
         super.onCreate(state)
         list = ListView(this).apply { divider = null }
-        val title = TextView(this).apply {
-            text = "Exory PDF"; textSize = 24f; typeface = Typeface.DEFAULT_BOLD
-            setTextColor(ink()); setPadding(24, 40, 40, 24)
-        }
         val add = Button(this).apply {
             text = "+"; textSize = 30f; setTextColor(Color.WHITE)
             background = android.graphics.drawable.GradientDrawable().apply {
@@ -80,38 +77,51 @@ class HomeActivity : Activity() {
         }
         val size = (64 * resources.displayMetrics.density).toInt()
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL
-            addView(LinearLayout(context).apply {
-                gravity = Gravity.CENTER_VERTICAL
-                addView(TextView(context).apply {
-                    text = "☰"; textSize = 28f; setTextColor(ink()); setPadding(40, 16, 16, 16)
-                    setOnClickListener { drawer() }
-                })
-                addView(title)
-            })
+            navigation = LinearLayout(context)
+            addView(navigation)
             addView(list) }
         setContentView(FrameLayout(this).apply {
             addView(body)
             addView(add, FrameLayout.LayoutParams(size, size, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, 48, 64) })
         })
         list.setOnItemClickListener { _, _, i, _ -> open(files[i]) }
+        section = state?.getString("bagian") ?: ""
+        showNavigation()
+        if (state?.getBoolean("menu") == true) drawer()
     }
+
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        out.putString("bagian", section)
+        out.putBoolean("menu", overlay != null)
+    }
+
+    private fun showNavigation() {
+        navigation.removeAllViews()
+        navigation.addView(if (section.isEmpty()) header("Exory PDF", R.drawable.ic_menu, "Menu") { drawer() }
+            else header(tr(when (section) { "recent" -> "Terbaru"; "pinned" -> "Disematkan"; else -> "Semua file" })) { backToMenu() })
+    }
+
+    private fun show(value: String) { section = value; showNavigation(); refresh() }
+    private fun backToMenu() { show(""); drawer() }
 
     private var shownDark = false
     private var shownLanguage = 0
+    private var shownTheme = 0
     override fun onResume() {
         super.onResume()
-        if (shownDark != isDark() || shownLanguage != settings().getInt("bahasa", 0)) recreate() else { refresh(); MainActivity.saver.execute { runOnUiThread { refresh() } } }
+        if (shownTheme != settings().getInt("tema", 0) || shownDark != isDark() || shownLanguage != settings().getInt("bahasa", 0)) recreate() else { refresh(); MainActivity.saver.execute { runOnUiThread { refresh() } } }
     }
 
     private fun refresh() {
         files = library().listFiles().orEmpty()
-            .filter { it.name.contains(query, true) && (!pinnedOnly || stars().getBoolean(it.name, false)) }
+            .filter { (section != "pinned" || stars().getBoolean(it.name, false)) }
             .sortedWith(compareByDescending<File> { stars().getBoolean(it.name, false) }.then(when (settings().getInt("urut", 0)) {
                 1 -> compareBy<File> { it.name.lowercase() }
                 2 -> compareByDescending<File> { it.length() }
                 else -> compareByDescending<File> { it.lastModified() }
             }))
-        if (recentOnly) files = files.sortedByDescending { it.lastModified() }.take(10)
+        if (section == "recent") files = files.sortedByDescending { it.lastModified() }.take(10)
         else if (settings().getBoolean("balik", false)) {
             val (pinned, rest) = files.partition { stars().getBoolean(it.name, false) }
             files = pinned + rest.reversed()
@@ -167,76 +177,37 @@ class HomeActivity : Activity() {
 
     private var overlay: View? = null
     private fun closeDrawer() { overlay?.let { (it.parent as ViewGroup).removeView(it) }; overlay = null }
-    override fun onBackPressed() { if (overlay != null) closeDrawer() else super.onBackPressed() }
+    override fun onBackPressed() {
+        if (overlay != null) closeDrawer() else if (section.isNotEmpty()) backToMenu() else super.onBackPressed()
+    }
 
+    // Menu layar penuh. Tetap terbuka di bawah halaman lain, sehingga tombol kembali menuju menu
     private fun drawer() {
         closeDrawer()
-        val menu = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; isClickable = true
-            setBackgroundColor(if (isDark()) Color.rgb(30, 32, 40) else Color.WHITE)
+        val menu = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        menu.addView(header("Exory PDF") { closeDrawer() })
+        fun entry(label: String, action: () -> Unit) = menu.addView(TextView(this).apply {
+            text = tr(label); textSize = 18f; setTextColor(ink()); setPadding(48, 40, 48, 40)
+            setBackgroundResource(selectable()); setOnClickListener { action() }
+        })
+        fun filter(label: String, value: String) = entry(label) { closeDrawer(); show(value) }
+        fun page(label: String, name: String) = entry(label) {
+            startActivity(Intent(this, PageActivity::class.java).putExtra("page", name)) }
+        filter("📁   Semua file", "all")
+        filter("🕘   Terbaru", "recent")
+        filter("📌   Disematkan", "pinned")
+        page("🔍   Cari file", "search")
+        page("✨   Tanya AI", "ai")
+        entry("🔑   Pengaturan AI") { startActivity(Intent(this, AiSettingsActivity::class.java)) }
+        page("🗑️   Tempat sampah", "trash")
+        entry("⚙️   Pengaturan") { startActivity(Intent(this, SettingsActivity::class.java)) }
+        page("ℹ️   Tentang", "about")
+        overlay = ScrollView(this).apply {
+            isClickable = true; isFillViewport = true; elevation = 40f
+            setBackgroundColor(background())
+            addView(menu)
         }
-        menu.addView(TextView(this).apply {
-            text = "Exory PDF"; textSize = 24f; typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.WHITE); setBackgroundColor(Color.rgb(27, 36, 65)); setPadding(48, 96, 48, 48) })
-        for ((label, action) in listOf<Pair<String, () -> Unit>>(
-            tr("📁   Semua file") to { recentOnly = false; pinnedOnly = false; query = ""; refresh() },
-            tr("🕘   Terbaru") to { recentOnly = true; pinnedOnly = false; query = ""; refresh() },
-            tr("📌   Disematkan") to { recentOnly = false; pinnedOnly = true; refresh() },
-            tr("🔍   Cari file") to { search() },
-            tr("✨   Tanya AI") to { chooseForAi() },
-            tr("🔑   Pengaturan AI") to { startActivity(Intent(this, AiSettingsActivity::class.java)) },
-            tr("🗑️   Tempat sampah") to { showTrash() },
-            tr("⚙️   Pengaturan") to { startActivity(Intent(this, SettingsActivity::class.java)) },
-            tr("ℹ️   Tentang") to { about() }))
-            menu.addView(TextView(this).apply {
-                text = label; textSize = 17f; setTextColor(ink()); setPadding(48, 36, 48, 36)
-                setOnClickListener { closeDrawer(); action() }
-            })
-        overlay = FrameLayout(this).apply {
-            setBackgroundColor(0x99000000.toInt())
-            elevation = 40f
-            setOnClickListener { closeDrawer() }
-            addView(menu, (resources.displayMetrics.widthPixels * 0.78f).toInt(), -1)
-        }
-        findViewById<ViewGroup>(android.R.id.content).addView(overlay)
-    }
-
-    private fun chooseForAi() {
-        val all = library().listFiles().orEmpty().sortedByDescending { it.lastModified() }
-        if (all.isEmpty()) return Toast.makeText(this, tr("Impor PDF dulu"), Toast.LENGTH_SHORT).show()
-        AlertDialog.Builder(this).setTitle(tr("Tanya tentang file"))
-            .setItems(all.map { it.name }.toTypedArray()) { _, i ->
-                startActivity(Intent(this, AiActivity::class.java).putExtra("doc", all[i].path)) }.show()
-    }
-
-    private fun search() {
-        val input = EditText(this).apply { setText(query) }
-        AlertDialog.Builder(this).setTitle(tr("Cari file")).setView(input)
-            .setPositiveButton(tr("Cari")) { _, _ -> query = input.text.toString().trim(); refresh() }.show()
-    }
-
-    private fun showTrash() {
-        val items = trash().listFiles().orEmpty()
-        val dialog = AlertDialog.Builder(this).setTitle(if (items.isEmpty()) tr("Tempat sampah kosong") else tr("Tempat sampah"))
-            .setItems(items.map { it.name }.toTypedArray()) { _, i ->
-                AlertDialog.Builder(this).setTitle(items[i].name)
-                    .setPositiveButton(tr("Pulihkan")) { _, _ ->
-                        items[i].renameTo(File(library(), freeName(items[i].name))); refresh() }
-                    .setNegativeButton(tr("Hapus permanen")) { _, _ -> items[i].delete(); showTrash() }.show()
-            }.setPositiveButton(tr("Tutup"), null)
-        if (items.isNotEmpty()) dialog.setNegativeButton(tr("Kosongkan")) { _, _ ->
-            AlertDialog.Builder(this).setTitle(tr("Hapus permanen %s file?", items.size))
-                .setPositiveButton(tr("Hapus")) { _, _ -> items.forEach { it.delete() } }
-                .setNegativeButton(tr("Batal"), null).show()
-        }
-        dialog.show()
-    }
-
-    private fun about() {
-        val version = packageManager.getPackageInfo(packageName, 0).versionName
-        AlertDialog.Builder(this).setTitle("Exory PDF $version")
-            .setMessage("Pembaca dan editor PDF untuk Android oleh Exory550.\n\nPustaka: PdfBox-Android, Google ML Kit, AndroidX.")
-            .setPositiveButton(tr("Tutup"), null).show()
+        findViewById<ViewGroup>(android.R.id.content).addView(overlay, -1, -1)
     }
 
     private fun rename(file: File) {

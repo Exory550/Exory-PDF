@@ -38,8 +38,10 @@ val ICONS = mapOf(
     "search" to R.drawable.ic_search,
     "share" to R.drawable.ic_share)
 
+fun Activity.isYou() = settings().getInt("tema", 0) == 4 && android.os.Build.VERSION.SDK_INT >= 31
+
 fun Activity.accent(): Int =
-    if (settings().getInt("tema", 0) == 4 && android.os.Build.VERSION.SDK_INT >= 31)
+    if (isYou())
         getColor(if (isDark()) android.R.color.system_accent1_200 else android.R.color.system_accent1_600)
     else Color.parseColor(if (isDark()) "#4DB6AC" else "#00796B")
 

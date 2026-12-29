@@ -53,16 +53,19 @@ class AiSettingsActivity : Activity() {
         applyTheme()
         super.onCreate(state)
         val s = settings()
-        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 32, 48, 64) }
-        fun label(text: String) = page.addView(TextView(this).apply { this.text = text; textSize = 15f; setPadding(0, 32, 0, 4) })
+        val page = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, 64) }
+        page.addView(header(tr("Pengaturan AI")))
+        val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 0, 48, 0) }
+        page.addView(form)
+        fun label(text: String) = form.addView(TextView(this).apply { this.text = text; textSize = 15f; setPadding(0, 32, 0, 4) })
         fun field(value: String, secret: Boolean = false) = EditText(this).apply {
             setText(value); isSingleLine = true
             if (secret) inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
-            page.addView(this)
+            form.addView(this)
         }
         fun pick(options: List<String>, key: String) = Spinner(this).apply {
             adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, options)
-            setSelection(s.getInt(key, 0)); page.addView(this)
+            setSelection(s.getInt(key, 0)); form.addView(this)
         }
         label(tr("Gunakan API key milik Anda sendiri. Biaya token ditagih penyedia ke akun Anda."))
         label("API Key Gemini"); val gemini = field(unseal(s.getString("kunci0", "")!!), true)
@@ -76,8 +79,8 @@ class AiSettingsActivity : Activity() {
         val customKey = field(unseal(s.getString("kunci3", "")!!), true)
         label(tr("Mode default")); val provider = pick(PROVIDERS.map { tr(it) }, "ai")
         label(tr("Bahasa jawaban")); val language = pick(LANGUAGES.map { tr(it) }, "aiBahasa")
-        page.addView(Button(this).apply {
-            text = tr("Simpan")
+        form.addView(Button(this).apply {
+            text = tr("Simpan"); tintButton()
             setOnClickListener {
                 s.edit().putString("kunci0", seal(gemini.text.toString().trim()))
                     .putString("kunci1", seal(deep.text.toString().trim()))
@@ -120,7 +123,7 @@ class AiActivity : Activity() {
                 .setSingleChoiceItems(PROVIDERS.map { tr(it) }.toTypedArray(), provider) { d, i ->
                     provider = i; mode.text = tr(PROVIDERS[i]) + " ▾"; d.dismiss(); update() }.show()
         }
-        val send = Button(this).apply { text = tr("Kirim"); isEnabled = false }
+        val send = Button(this).apply { text = tr("Kirim"); isEnabled = false; tintButton() }
         val notice = TextView(this).apply { setPadding(32, 16, 32, 16); setTextColor(0xFFC82828.toInt()) }
         var waiting = false
         // Aktif hanya jika ada key milik pengguna untuk penyedia yang dipilih
@@ -171,7 +174,7 @@ class AiActivity : Activity() {
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(LinearLayout(context).apply {
-                addView(Button(context).apply { text = "←"; setOnClickListener { finish() } })
+                addView(backArrow { finish() })
                 addView(TextView(context).apply { text = tr("Tanya AI"); textSize = 20f; setPadding(16, 16, 0, 0) },
                     LinearLayout.LayoutParams(0, -2, 1f))
                 addView(mode)

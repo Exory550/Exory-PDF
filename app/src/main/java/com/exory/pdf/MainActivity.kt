@@ -132,7 +132,7 @@ class MainActivity : Activity() {
             setImageDrawable(icon(label)); contentDescription = label
             setBackgroundColor(Color.TRANSPARENT); setPadding(32, 28, 32, 28); setOnClickListener { action() } }
         val top = LinearLayout(this).apply {
-            addView(flat("back") { finish() })
+            addView(backArrow { finish() })
             addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
             addView(flat("Mode malam") { actions["Mode malam"]!!() })
             addView(flat("search") { actions["Cari"]!!() })

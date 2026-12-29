@@ -9,6 +9,7 @@
             </intent-filter>
         </activity>
         <activity android:name=".SettingsActivity" />
+        <activity android:name=".PageActivity" />
         <activity android:name=".AiActivity" android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|keyboardHidden" />
         <activity android:name=".AiSettingsActivity" />
