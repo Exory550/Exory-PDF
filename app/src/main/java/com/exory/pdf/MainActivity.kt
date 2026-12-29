@@ -2,6 +2,13 @@ package com.exory.pdf
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.os.CancellationSignal
+import android.print.PageRange
+import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
+import android.print.PrintDocumentInfo
+import android.print.PrintManager
+import java.io.FileOutputStream
 import com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission
 import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
 import com.tom_roush.pdfbox.pdmodel.PDPage
@@ -82,7 +89,7 @@ class MainActivity : Activity() {
             Triple("📝", "Anotasi", { panel("Anotasi", listOf("Pena", "Stabilo", "Teks", "Tandai", "Mode malam")) }),
             Triple("✍️", "Tanda tangani", { actions["Tanda tangan"]!!() }),
             Triple("⋮", "Lebih lanjut", { panel("Lebih lanjut", listOf("Halaman", "Ekstraksi Halaman",
-                "Susun Ulang", "Konversi", "Tanda Air", "Kompres File", "Kata Sandi", "Bintang")) })))
+                "Susun Ulang", "Konversi", "Tanda Air", "Kompres File", "Kata Sandi", "Cetak", "Pin")) })))
             bar.addView(tile(icon, title, action), LinearLayout.LayoutParams(0, -2, 1f))
         button("Garis besar") { outline() }
         button("Halaman") { panel("Halaman", listOf("Ke halaman", "Bookmark", "Putar halaman",
@@ -100,11 +107,15 @@ class MainActivity : Activity() {
         button("Tanda Air") { ask("Teks watermark") { t -> if (t.isNotEmpty()) edit { watermark(it, t) } } }
         button("Kompres File") { compress() }
         button("Kata Sandi") { lock() }
-        button("Bintang") {
-            getSharedPreferences("bintang", MODE_PRIVATE).edit().putBoolean(name, true).apply(); toast("Ditandai bintang") }
+        button("Cetak") { print() }
+        button("Pin") {
+            val pins = getSharedPreferences("bintang", MODE_PRIVATE)
+            val pinned = !pins.getBoolean(name, false)
+            pins.edit().putBoolean(name, pinned).apply()
+            toast(if (pinned) "📌 Disematkan di atas beranda" else "Pin dilepas") }
 
         fun flat(label: String, action: () -> Unit) = Button(this).apply {
-            text = label; isAllCaps = false; textSize = if (label.length <= 2) 30f else 17f; setBackgroundColor(Color.TRANSPARENT); setOnClickListener { action() } }
+            text = label; isAllCaps = false; textSize = if (label.length <= 2) 22f else 15f; setBackgroundColor(Color.TRANSPARENT); setOnClickListener { action() } }
         val top = LinearLayout(this).apply {
             addView(flat("←") { finish() })
             addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
@@ -226,6 +237,27 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun print() {
+        val source = File(cacheDir, "print.pdf")
+        work.copyTo(source, true)
+        val adapter = object : PrintDocumentAdapter() {
+            override fun onLayout(old: PrintAttributes?, new: PrintAttributes, cancel: CancellationSignal,
+                                  callback: LayoutResultCallback, extras: Bundle?) {
+                if (cancel.isCanceled) return callback.onLayoutCancelled()
+                callback.onLayoutFinished(PrintDocumentInfo.Builder(name)
+                    .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).build(), true)
+            }
+            override fun onWrite(pages: Array<out PageRange>, to: ParcelFileDescriptor, cancel: CancellationSignal,
+                                 callback: WriteResultCallback) {
+                try {
+                    source.inputStream().use { input -> FileOutputStream(to.fileDescriptor).use { input.copyTo(it) } }
+                    callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+                } catch (e: Exception) { callback.onWriteFailed(e.message) }
+            }
+        }
+        (getSystemService(PRINT_SERVICE) as PrintManager).print(name, adapter, null)
+    }
+
     private fun share() {
         if (renderer == null) return
         val copy = File(File(cacheDir, "share").apply { mkdirs() }, name)
@@ -255,7 +287,7 @@ class MainActivity : Activity() {
             "Mode malam" to "🌙", "Putar tampilan" to "🔄", "Tandai" to "📌", "Bookmark" to "🔖",
             "Pena" to "🖊️", "Stabilo" to "🖍️", "Tanda tangan" to "✍️", "Teks" to "🔤",
             "Putar halaman" to "↩️", "Hapus halaman" to "🗑️", "Halaman" to "▦", "Ekstraksi Halaman" to "📤",
-            "Susun Ulang" to "↕️", "Konversi" to "🔁", "Tanda Air" to "💧", "Kompres File" to "🗜️", "Bintang" to "⭐", "Kata Sandi" to "🔒",
+            "Susun Ulang" to "↕️", "Konversi" to "🔁", "Tanda Air" to "💧", "Kompres File" to "🗜️", "Pin" to "📌", "Cetak" to "🖨️", "Kata Sandi" to "🔒",
             "Simpan PDF" to "💾", "Ke PNG" to "🖼️", "Ke TXT" to "📃", "OCR halaman" to "🔎", "OCR semua" to "📚",
             "Nomor halaman" to "#️⃣")
         val grid = GridLayout(this).apply { columnCount = 3; setPadding(16, 16, 16, 16) }

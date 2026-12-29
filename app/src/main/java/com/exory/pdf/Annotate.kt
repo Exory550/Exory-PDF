@@ -19,6 +19,21 @@ private const val MARKER = 0.03f
 private class DrawView(context: Context, val page: Bitmap, val marker: Boolean) : View(context) {
     val strokes = mutableListOf<MutableList<PointF>>()
     private val area = RectF()
+    var zoom = 1f
+        private set
+    private var panX = 0f
+    private var panY = 0f
+    private var lastX = 0f
+    private var lastY = 0f
+    private var moving = false
+
+    fun zoomBy(factor: Float) {
+        val next = (zoom * factor).coerceIn(1f, 5f)
+        panX *= next / zoom
+        panY *= next / zoom
+        zoom = next
+        invalidate()
+    }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
@@ -27,10 +42,14 @@ private class DrawView(context: Context, val page: Bitmap, val marker: Boolean) 
     }
 
     override fun onDraw(canvas: Canvas) {
-        val scale = minOf(width.toFloat() / page.width, height.toFloat() / page.height)
+        val scale = minOf(width.toFloat() / page.width, height.toFloat() / page.height) * zoom
         val w = page.width * scale
         val h = page.height * scale
-        area.set((width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2)
+        val maxX = maxOf(0f, (w - width) / 2)
+        val maxY = maxOf(0f, (h - height) / 2)
+        panX = panX.coerceIn(-maxX, maxX)
+        panY = panY.coerceIn(-maxY, maxY)
+        area.set((width - w) / 2 + panX, (height - h) / 2 + panY, (width + w) / 2 + panX, (height + h) / 2 + panY)
         canvas.drawBitmap(page, null, area, null)
         paint.strokeWidth = area.width() * if (marker) MARKER else PEN
         for (s in strokes) {
@@ -45,6 +64,18 @@ private class DrawView(context: Context, val page: Bitmap, val marker: Boolean) 
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        // Dua jari menggeser halaman, satu jari menggambar
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) moving = false
+        if (e.pointerCount >= 2) {
+            val x = (e.getX(0) + e.getX(1)) / 2
+            val y = (e.getY(0) + e.getY(1)) / 2
+            if (!moving) { strokes.removeLastOrNull(); moving = true }
+            else if (e.actionMasked == MotionEvent.ACTION_MOVE) { panX += x - lastX; panY += y - lastY }
+            lastX = x
+            lastY = y
+            invalidate()
+        }
+        if (moving) return true
         val point = PointF(
             ((e.x - area.left) / area.width()).coerceIn(0f, 1f),
             ((e.y - area.top) / area.height()).coerceIn(0f, 1f))
@@ -64,6 +95,8 @@ fun Activity.drawOn(page: Bitmap, marker: Boolean, done: (List<List<PointF>>) ->
             LinearLayout.LayoutParams(0, -2, 1f))
     }
     button("Batal") { dialog.dismiss() }
+    button("🔍−") { view.zoomBy(0.67f) }
+    button("🔍+") { view.zoomBy(1.5f) }
     button("Urungkan") { view.strokes.removeLastOrNull(); view.invalidate() }
     button("Terapkan") { dialog.dismiss(); if (view.strokes.isNotEmpty()) done(view.strokes) }
     dialog.setContentView(LinearLayout(this).apply {

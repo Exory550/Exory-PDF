@@ -74,7 +74,7 @@ class HomeActivity : Activity() {
         gravity = Gravity.CENTER_VERTICAL
         addView(ImageView(context).apply { setImageBitmap(thumb(file)); setBackgroundColor(Color.LTGRAY); setPadding(2, 2, 2, 2) }, 110, 140)
         val date = SimpleDateFormat("dd/MM/yy", Locale.US).format(Date(file.lastModified()))
-        val star = if (stars().getBoolean(file.name, false)) "★ " else ""
+        val star = if (stars().getBoolean(file.name, false)) "📌 " else ""
         addView(TextView(context).apply {
             text = "$star${file.nameWithoutExtension}\nPDF • $date • ${android.text.format.Formatter.formatShortFileSize(context, file.length())}"
             textSize = 15f; maxLines = 3; setPadding(32, 0, 8, 0)
@@ -94,7 +94,7 @@ class HomeActivity : Activity() {
     } catch (e: Exception) { null }
 
     private fun fileMenu(file: File) {
-        AlertDialog.Builder(this).setTitle(file.name).setItems(arrayOf("Bintang / lepas bintang", "Ganti nama", "Hapus")) { _, i ->
+        AlertDialog.Builder(this).setTitle(file.name).setItems(arrayOf(if (stars().getBoolean(file.name, false)) "Lepas pin" else "Pin ke atas", "Ganti nama", "Hapus")) { _, i ->
             if (i == 0) { stars().edit().putBoolean(file.name, !stars().getBoolean(file.name, false)).apply(); refresh() }
             else if (i == 1) rename(file)
             else AlertDialog.Builder(this).setTitle("Hapus ${file.name}?")
