@@ -12,6 +12,9 @@ import android.provider.OpenableColumns
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.text.PDFTextStripper
@@ -22,6 +25,7 @@ private const val OPEN = 1
 private const val MERGE = 2
 private const val SAVE = 3
 private const val EXPORT = 4
+private const val SCAN = 5
 
 class MainActivity : Activity() {
     private lateinit var list: ListView
@@ -50,6 +54,7 @@ class MainActivity : Activity() {
             })
         }
         button("Buka", false) { pick(OPEN, Intent.ACTION_OPEN_DOCUMENT) }
+        button("Scan", false) { scan() }
         button("Cari") { ask("Cari teks") { search(it) } }
         button("Ke halaman") { ask("Nomor halaman") { s -> s.toIntOrNull()?.let { go(it - 1) } } }
         button("Zoom +") { setZoom(zoom * 1.25f) }
@@ -87,6 +92,11 @@ class MainActivity : Activity() {
     }
 
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
+        if (code == SCAN) {
+            if (result == RESULT_OK) GmsDocumentScanningResult.fromActivityResultIntent(data)?.pdf?.uri
+                ?.let { open(it, "scan-${System.currentTimeMillis()}.pdf") }
+            return
+        }
         val uri = data?.data ?: return
         if (result != RESULT_OK) return
         when (code) {
@@ -112,13 +122,14 @@ class MainActivity : Activity() {
     private fun copy(uri: Uri, to: File) =
         contentResolver.openInputStream(uri)!!.use { input -> to.outputStream().use { input.copyTo(it) } }
 
-    private fun open(uri: Uri) {
+    private fun open(uri: Uri, title: String? = null) {
         try {
             close()
             copy(uri, work)
             contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                 if (it.moveToFirst()) name = it.getString(0)
             }
+            title?.let { name = it }
             show(0)
         } catch (e: Exception) {
             toast("Tidak bisa membuka (rusak atau berpassword)")
@@ -238,18 +249,45 @@ class MainActivity : Activity() {
 
     private fun tools() {
         val items = arrayOf("Watermark", "Nomor halaman", "Ambil rentang halaman",
-            "Halaman ini ke PNG", "Teks ke TXT")
+            "Halaman ini ke PNG", "Teks ke TXT", "OCR halaman ini", "OCR semua halaman")
         AlertDialog.Builder(this).setTitle("Alat").setItems(items) { _, i ->
             when (i) {
                 0 -> ask("Teks watermark") { t -> if (t.isNotEmpty()) edit { watermark(it, t) } }
                 1 -> edit { numberPages(it) }
                 2 -> ask("Rentang, contoh 2-5") { extract(it) }
                 3 -> exportImage()
+                5 -> current().let { ocr(it..it) }
+                6 -> ocr(null)
                 4 -> export("txt", "text/plain") { out ->
                     PDDocument.load(work).use { out.write(PDFTextStripper().getText(it).toByteArray()) }
                 }
             }
         }.show()
+    }
+
+    private fun scan() {
+        val options = GmsDocumentScannerOptions.Builder()
+            .setGalleryImportAllowed(true)
+            .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_PDF)
+            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+            .build()
+        GmsDocumentScanning.getClient(options).getStartScanIntent(this)
+            .addOnSuccessListener { startIntentSenderForResult(it, SCAN, null, 0, 0, 0) }
+            .addOnFailureListener { toast("Scan tidak tersedia: ${it.message}") }
+    }
+
+    private fun ocr(pages: IntRange?) = background {
+        val text = readText(work, pages)
+        runOnUiThread { showText(text) }
+    }
+
+    private fun showText(text: String) {
+        if (text.isBlank()) return toast("Tidak ada teks terbaca")
+        val view = TextView(this).apply { this.text = text; setTextIsSelectable(true); setPadding(40, 24, 40, 24) }
+        AlertDialog.Builder(this).setTitle("Hasil OCR")
+            .setView(ScrollView(this).apply { addView(view) })
+            .setPositiveButton("Simpan TXT") { _, _ -> export("txt", "text/plain") { it.write(text.toByteArray()) } }
+            .setNegativeButton("Tutup", null).show()
     }
 
     private fun export(suffix: String, mime: String, write: (java.io.OutputStream) -> Unit) {

@@ -6,8 +6,8 @@ android {
         applicationId = "com.exory.pdf"
         minSdk = 26
         targetSdk = 34
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.5.0"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -15,4 +15,8 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 }
-dependencies { implementation("com.tom-roush:pdfbox-android:2.0.27.0") }
+dependencies {
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0-beta1")
+}
