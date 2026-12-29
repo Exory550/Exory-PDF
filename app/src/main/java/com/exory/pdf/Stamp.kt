@@ -61,3 +61,12 @@ fun numberPages(doc: PDDocument) {
         }
     }
 }
+
+fun addImage(doc: PDDocument, index: Int, image: android.graphics.Bitmap, point: android.graphics.PointF, size: Float) {
+    val source = com.tom_roush.pdfbox.pdmodel.graphics.image.LosslessFactory.createFromImage(doc, image)
+    stamp(doc, doc.getPage(index)) { out, w, h ->
+        val iw = w * size
+        val ih = iw * image.height / image.width
+        out.drawImage(source, point.x * w - iw / 2, h - point.y * h - ih / 2, iw, ih)
+    }
+}

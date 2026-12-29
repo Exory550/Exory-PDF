@@ -45,7 +45,15 @@ class MainActivity : Activity() {
         val bar = LinearLayout(this)
         fun button(label: String, needsDoc: Boolean = true, action: () -> Unit) {
             bar.addView(Button(this).apply {
-                text = label
+                val icon = mapOf("Buka" to "📂", "Scan" to "📷", "Cari" to "🔍", "Ke halaman" to "🔢",
+                    "Zoom +" to "➕", "Zoom -" to "➖", "Mode malam" to "🌙", "Putar tampilan" to "🔄",
+                    "Tandai" to "📌", "Bookmark" to "🔖", "Pena" to "✏️", "Stabilo" to "🖍️",
+                    "Tanda tangan" to "✍️", "Teks" to "🔤", "Putar halaman" to "↩️",
+                    "Hapus halaman" to "🗑️", "Alat" to "🧰", "Gabung" to "🔗", "Simpan" to "💾")[label]
+                text = "${icon ?: ""}\n$label"
+                isAllCaps = false
+                textSize = 12f
+                setBackgroundResource(android.R.drawable.list_selector_background)
                 setOnClickListener {
                     if (busy) toast("Tunggu proses selesai")
                     else if (needsDoc && renderer == null) toast("Buka PDF dulu")
@@ -65,6 +73,8 @@ class MainActivity : Activity() {
         button("Bookmark") { choose("Bookmark", marks()) }
         button("Pena") { annotate(false) }
         button("Stabilo") { annotate(true) }
+        button("Tanda tangan") { sign() }
+        button("Teks") { ask("Teks (satu baris)") { if (it.isNotEmpty()) put(textImage(it), null) } }
         button("Putar halaman") { val p = current(); edit { it.getPage(p).apply { rotation = (rotation + 90) % 360 } } }
         button("Hapus halaman") { delete() }
         button("Alat") { tools() }
@@ -320,6 +330,35 @@ class MainActivity : Activity() {
             }
         }
         export("hal-${index + 1}.png", "image/png") { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun sign() {
+        val file = File(filesDir, "ttd.png")
+        fun create() = signature { bitmap ->
+            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            put(bitmap, 0.3f)
+        }
+        if (!file.exists()) return create()
+        AlertDialog.Builder(this).setTitle("Tanda tangan")
+            .setItems(arrayOf("Tempel yang tersimpan", "Buat baru", "Hapus yang tersimpan")) { _, i ->
+                when (i) {
+                    0 -> BitmapFactory.decodeFile(file.path)?.let { put(it, 0.3f) }
+                    1 -> create()
+                    else -> file.delete()
+                }
+            }.show()
+    }
+
+    private fun put(item: Bitmap, size: Float?) {
+        val index = current()
+        val page = renderer!!.openPage(index).use { p ->
+            Bitmap.createBitmap(1440, 1440 * p.height / p.width, Bitmap.Config.ARGB_8888).also {
+                it.eraseColor(Color.WHITE)
+                p.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            }
+        }
+        val start = size ?: (item.width / 64f * 0.025f).coerceIn(0.05f, 0.9f)
+        place(page, item, start) { point, chosen -> edit { addImage(it, index, item, point, chosen) } }
     }
 
     private fun delete() {
