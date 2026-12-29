@@ -64,20 +64,20 @@ class AiSettingsActivity : Activity() {
             adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, options)
             setSelection(s.getInt(key, 0)); page.addView(this)
         }
-        label("Gunakan API key milik Anda sendiri. Biaya token ditagih penyedia ke akun Anda.")
+        label(tr("Gunakan API key milik Anda sendiri. Biaya token ditagih penyedia ke akun Anda."))
         label("API Key Gemini"); val gemini = field(unseal(s.getString("kunci0", "")!!), true)
         label("Model Gemini"); val geminiModel = field(s.getString("model0", MODELS[0])!!)
         label("API Key DeepSeek"); val deep = field(unseal(s.getString("kunci1", "")!!), true)
         label("Model DeepSeek"); val deepModel = field(s.getString("model1", MODELS[1])!!)
-        label("Kustom (kompatibel OpenAI): Base URL, harus https")
+        label(tr("Kustom (kompatibel OpenAI): Base URL, harus https"))
         val customUrl = field(s.getString("url3", "")!!)
-        label("Model Kustom"); val customModel = field(s.getString("model3", "")!!)
-        label("API Key Kustom (kosongkan jika server tidak memintanya)")
+        label(tr("Model Kustom")); val customModel = field(s.getString("model3", "")!!)
+        label(tr("API Key Kustom (kosongkan jika server tidak memintanya)"))
         val customKey = field(unseal(s.getString("kunci3", "")!!), true)
-        label("Mode default"); val provider = pick(PROVIDERS, "ai")
-        label("Bahasa jawaban"); val language = pick(LANGUAGES, "aiBahasa")
+        label(tr("Mode default")); val provider = pick(PROVIDERS.map { tr(it) }, "ai")
+        label(tr("Bahasa jawaban")); val language = pick(LANGUAGES.map { tr(it) }, "aiBahasa")
         page.addView(Button(this).apply {
-            text = "Simpan"
+            text = tr("Simpan")
             setOnClickListener {
                 s.edit().putString("kunci0", seal(gemini.text.toString().trim()))
                     .putString("kunci1", seal(deep.text.toString().trim()))
@@ -111,27 +111,27 @@ class AiActivity : Activity() {
         val file = File(intent.getStringExtra("doc")!!)
         provider = settings().getInt("ai", 0)
         val chat = TextView(this).apply { textSize = 16f; setTextIsSelectable(true); setPadding(32, 24, 32, 24)
-            text = "Membaca ${file.name}..." }
+            text = tr("Membaca %s...", file.name) }
         val scroll = ScrollView(this).apply { addView(chat) }
-        val input = EditText(this).apply { hint = "Tanya isi PDF" }
-        val mode = Button(this).apply { text = PROVIDERS[provider] + " ▾" }
+        val input = EditText(this).apply { hint = tr("Tanya isi PDF") }
+        val mode = Button(this).apply { text = tr(PROVIDERS[provider]) + " ▾" }
         mode.setOnClickListener {
-            AlertDialog.Builder(this).setTitle("Mode AI")
-                .setSingleChoiceItems(PROVIDERS.toTypedArray(), provider) { d, i ->
-                    provider = i; mode.text = PROVIDERS[i] + " ▾"; d.dismiss(); update() }.show()
+            AlertDialog.Builder(this).setTitle(tr("Mode AI"))
+                .setSingleChoiceItems(PROVIDERS.map { tr(it) }.toTypedArray(), provider) { d, i ->
+                    provider = i; mode.text = tr(PROVIDERS[i]) + " ▾"; d.dismiss(); update() }.show()
         }
-        val send = Button(this).apply { text = "Kirim"; isEnabled = false }
+        val send = Button(this).apply { text = tr("Kirim"); isEnabled = false }
         val notice = TextView(this).apply { setPadding(32, 16, 32, 16); setTextColor(0xFFC82828.toInt()) }
         var waiting = false
         // Aktif hanya jika ada key milik pengguna untuk penyedia yang dipilih
         update = {
             val problem = when {
-                provider == 2 -> "Mode offline belum tersedia. Pilih penyedia lain."
+                provider == 2 -> tr("Mode offline belum tersedia. Pilih penyedia lain.")
                 provider == 3 -> if (settings().getString("url3", "")!!.startsWith("https://") &&
                     settings().getString("model3", "")!!.isNotEmpty()) ""
-                    else "Isi Base URL (https) dan model Kustom di Pengaturan AI dulu."
+                    else tr("Isi Base URL (https) dan model Kustom di Pengaturan AI dulu.")
                 unseal(settings().getString("kunci$provider", "")!!).isEmpty() ->
-                    "Masukkan API key DeepSeek/Gemini di Pengaturan AI dulu."
+                    tr("Masukkan API key DeepSeek/Gemini di Pengaturan AI dulu.")
                 else -> ""
             }
             notice.text = problem
@@ -140,7 +140,7 @@ class AiActivity : Activity() {
             send.isEnabled = problem.isEmpty() && document.isNotBlank() && !waiting
         }
         fun render(extra: String = "") {
-            chat.text = history.joinToString("\n\n") { (user, t) -> (if (user) "Anda: " else "AI: ") + t } + extra
+            chat.text = history.joinToString("\n\n") { (user, t) -> (if (user) tr("Anda: ") else "AI: ") + t } + extra
             scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
         }
         fun ask(question: String) {
@@ -148,9 +148,9 @@ class AiActivity : Activity() {
             render("\n\nAI sedang menjawab...")
             val chosen = provider
             kotlin.concurrent.thread {
-                val answer = try { request(chosen) } catch (e: Exception) { "Gagal: ${e.message}" }
+                val answer = try { request(chosen) } catch (e: Exception) { tr("Gagal: %s", e.message) }
                 runOnUiThread {
-                    if (answer.startsWith("Gagal:")) { history.removeAt(history.lastIndex); input.setText(question); render("\n\n$answer") }
+                    if (answer.startsWith(tr("Gagal:"))) { history.removeAt(history.lastIndex); input.setText(question); render("\n\n$answer") }
                     else { history.add(false to answer); render() }
                     waiting = false
                     update()
@@ -163,16 +163,16 @@ class AiActivity : Activity() {
             val target = if (provider == 3) android.net.Uri.parse(settings().getString("url3", "")).host ?: "server kustom"
                 else PROVIDERS[provider]
             if (allowed == target) ask(question)
-            else AlertDialog.Builder(this).setTitle("Kirim dokumen ke $target?")
-                .setMessage("Teks PDF dan pertanyaan Anda dikirim ke server tersebut. Jangan lanjutkan untuk dokumen rahasia atau server yang tidak Anda percaya.")
-                .setPositiveButton("Kirim") { _, _ -> allowed = target; ask(question) }
-                .setNegativeButton("Batal", null).show()
+            else AlertDialog.Builder(this).setTitle(tr("Kirim dokumen ke %s?", target))
+                .setMessage(tr("Teks PDF dan pertanyaan Anda dikirim ke server tersebut. Jangan lanjutkan untuk dokumen rahasia atau server yang tidak Anda percaya."))
+                .setPositiveButton(tr("Kirim")) { _, _ -> allowed = target; ask(question) }
+                .setNegativeButton(tr("Batal"), null).show()
         }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(LinearLayout(context).apply {
                 addView(Button(context).apply { text = "←"; setOnClickListener { finish() } })
-                addView(TextView(context).apply { text = "Tanya AI"; textSize = 20f; setPadding(16, 16, 0, 0) },
+                addView(TextView(context).apply { text = tr("Tanya AI"); textSize = 20f; setPadding(16, 16, 0, 0) },
                     LinearLayout.LayoutParams(0, -2, 1f))
                 addView(mode)
                 addView(Button(context).apply { text = "⚙"
@@ -188,9 +188,9 @@ class AiActivity : Activity() {
             document = text.take(100_000)
             runOnUiThread {
                 chat.text = when {
-                    text.isBlank() -> "Teks tidak terbaca. PDF hasil scan atau berkata sandi belum didukung."
-                    text.length > 100_000 -> "${file.name} siap. Dokumen panjang, hanya bagian awal yang dibaca."
-                    else -> "${file.name} siap."
+                    text.isBlank() -> tr("Teks tidak terbaca. PDF hasil scan atau berkata sandi belum didukung.")
+                    text.length > 100_000 -> tr("%s siap. Dokumen panjang, hanya bagian awal yang dibaca.", file.name)
+                    else -> tr("%s siap.", file.name)
                 }
                 update()
             }
@@ -226,7 +226,7 @@ class AiActivity : Activity() {
             else if (key.isNotEmpty()) c.setRequestProperty("Authorization", "Bearer $key")
             c.outputStream.use { it.write(body.toString().toByteArray()) }
             if (c.responseCode !in 200..299)
-                return "Gagal: kode ${c.responseCode}. Periksa API key, nama model, atau kuota."
+                return tr("Gagal: kode %s. Periksa API key, nama model, atau kuota.", c.responseCode)
             val json = JSONObject(c.inputStream.bufferedReader().readText())
             if (chosen != 0) return json.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
             val out = json.getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts")

@@ -146,11 +146,11 @@ class HomeActivity : Activity() {
     } catch (e: Exception) { null }
 
     private fun fileMenu(file: File) {
-        AlertDialog.Builder(this).setTitle(file.name).setItems(arrayOf(if (stars().getBoolean(file.name, false)) "Lepas sematan" else "Sematkan", "Ganti nama", "Hapus")) { _, i ->
+        AlertDialog.Builder(this).setTitle(file.name).setItems(arrayOf(if (stars().getBoolean(file.name, false)) tr("Lepas sematan") else tr("Sematkan"), tr("Ganti nama"), tr("Hapus"))) { _, i ->
             if (i == 0) { stars().edit().putBoolean(file.name, !stars().getBoolean(file.name, false)).apply(); refresh() }
             else if (i == 1) rename(file)
-            else AlertDialog.Builder(this).setTitle("Hapus ${file.name}?")
-                .setMessage("File dipindahkan ke Tempat Sampah").setPositiveButton("Hapus") { _, _ -> moveToTrash(file) }.setNegativeButton("Batal", null).show()
+            else AlertDialog.Builder(this).setTitle(tr("Hapus %s?", file.name))
+                .setMessage(tr("File dipindahkan ke Tempat Sampah")).setPositiveButton(tr("Hapus")) { _, _ -> moveToTrash(file) }.setNegativeButton(tr("Batal"), null).show()
         }.show()
     }
 
@@ -176,15 +176,15 @@ class HomeActivity : Activity() {
             text = "Exory PDF"; textSize = 24f; typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE); setBackgroundColor(Color.rgb(27, 36, 65)); setPadding(48, 96, 48, 48) })
         for ((label, action) in listOf<Pair<String, () -> Unit>>(
-            "📁   Semua file" to { recentOnly = false; pinnedOnly = false; query = ""; refresh() },
-            "🕘   Terbaru" to { recentOnly = true; pinnedOnly = false; query = ""; refresh() },
-            "📌   Disematkan" to { recentOnly = false; pinnedOnly = true; refresh() },
-            "🔍   Cari file" to { search() },
-            "✨   Tanya AI" to { chooseForAi() },
-            "🔑   Pengaturan AI" to { startActivity(Intent(this, AiSettingsActivity::class.java)) },
-            "🗑️   Tempat sampah" to { showTrash() },
-            "⚙️   Pengaturan" to { startActivity(Intent(this, SettingsActivity::class.java)) },
-            "ℹ️   Tentang" to { about() }))
+            tr("📁   Semua file") to { recentOnly = false; pinnedOnly = false; query = ""; refresh() },
+            tr("🕘   Terbaru") to { recentOnly = true; pinnedOnly = false; query = ""; refresh() },
+            tr("📌   Disematkan") to { recentOnly = false; pinnedOnly = true; refresh() },
+            tr("🔍   Cari file") to { search() },
+            tr("✨   Tanya AI") to { chooseForAi() },
+            tr("🔑   Pengaturan AI") to { startActivity(Intent(this, AiSettingsActivity::class.java)) },
+            tr("🗑️   Tempat sampah") to { showTrash() },
+            tr("⚙️   Pengaturan") to { startActivity(Intent(this, SettingsActivity::class.java)) },
+            tr("ℹ️   Tentang") to { about() }))
             menu.addView(TextView(this).apply {
                 text = label; textSize = 17f; setTextColor(ink()); setPadding(48, 36, 48, 36)
                 setOnClickListener { closeDrawer(); action() }
@@ -200,31 +200,31 @@ class HomeActivity : Activity() {
 
     private fun chooseForAi() {
         val all = library().listFiles().orEmpty().sortedByDescending { it.lastModified() }
-        if (all.isEmpty()) return Toast.makeText(this, "Impor PDF dulu", Toast.LENGTH_SHORT).show()
-        AlertDialog.Builder(this).setTitle("Tanya tentang file")
+        if (all.isEmpty()) return Toast.makeText(this, tr("Impor PDF dulu"), Toast.LENGTH_SHORT).show()
+        AlertDialog.Builder(this).setTitle(tr("Tanya tentang file"))
             .setItems(all.map { it.name }.toTypedArray()) { _, i ->
                 startActivity(Intent(this, AiActivity::class.java).putExtra("doc", all[i].path)) }.show()
     }
 
     private fun search() {
         val input = EditText(this).apply { setText(query) }
-        AlertDialog.Builder(this).setTitle("Cari file").setView(input)
-            .setPositiveButton("Cari") { _, _ -> query = input.text.toString().trim(); refresh() }.show()
+        AlertDialog.Builder(this).setTitle(tr("Cari file")).setView(input)
+            .setPositiveButton(tr("Cari")) { _, _ -> query = input.text.toString().trim(); refresh() }.show()
     }
 
     private fun showTrash() {
         val items = trash().listFiles().orEmpty()
-        val dialog = AlertDialog.Builder(this).setTitle(if (items.isEmpty()) "Tempat sampah kosong" else "Tempat sampah")
+        val dialog = AlertDialog.Builder(this).setTitle(if (items.isEmpty()) tr("Tempat sampah kosong") else tr("Tempat sampah"))
             .setItems(items.map { it.name }.toTypedArray()) { _, i ->
                 AlertDialog.Builder(this).setTitle(items[i].name)
-                    .setPositiveButton("Pulihkan") { _, _ ->
+                    .setPositiveButton(tr("Pulihkan")) { _, _ ->
                         items[i].renameTo(File(library(), freeName(items[i].name))); refresh() }
-                    .setNegativeButton("Hapus permanen") { _, _ -> items[i].delete(); showTrash() }.show()
-            }.setPositiveButton("Tutup", null)
-        if (items.isNotEmpty()) dialog.setNegativeButton("Kosongkan") { _, _ ->
-            AlertDialog.Builder(this).setTitle("Hapus permanen ${items.size} file?")
-                .setPositiveButton("Hapus") { _, _ -> items.forEach { it.delete() } }
-                .setNegativeButton("Batal", null).show()
+                    .setNegativeButton(tr("Hapus permanen")) { _, _ -> items[i].delete(); showTrash() }.show()
+            }.setPositiveButton(tr("Tutup"), null)
+        if (items.isNotEmpty()) dialog.setNegativeButton(tr("Kosongkan")) { _, _ ->
+            AlertDialog.Builder(this).setTitle(tr("Hapus permanen %s file?", items.size))
+                .setPositiveButton(tr("Hapus")) { _, _ -> items.forEach { it.delete() } }
+                .setNegativeButton(tr("Batal"), null).show()
         }
         dialog.show()
     }
@@ -233,13 +233,13 @@ class HomeActivity : Activity() {
         val version = packageManager.getPackageInfo(packageName, 0).versionName
         AlertDialog.Builder(this).setTitle("Exory PDF $version")
             .setMessage("Pembaca dan editor PDF untuk Android oleh Exory550.\n\nPustaka: PdfBox-Android, Google ML Kit, AndroidX.")
-            .setPositiveButton("Tutup", null).show()
+            .setPositiveButton(tr("Tutup"), null).show()
     }
 
     private fun rename(file: File) {
         val input = EditText(this).apply { setText(file.nameWithoutExtension) }
-        AlertDialog.Builder(this).setTitle("Ganti nama").setView(input)
-            .setPositiveButton("Simpan") { _, _ ->
+        AlertDialog.Builder(this).setTitle(tr("Ganti nama")).setView(input)
+            .setPositiveButton(tr("Simpan")) { _, _ ->
                 val name = input.text.toString().replace("/", "-").trim()
                 if (name.isNotEmpty() && name != file.nameWithoutExtension) {
                     val starred = stars().getBoolean(file.name, false)
@@ -253,7 +253,7 @@ class HomeActivity : Activity() {
                     }
                     refresh()
                 }
-            }.setNegativeButton("Batal", null).show()
+            }.setNegativeButton(tr("Batal"), null).show()
     }
 
     private fun open(file: File) = startActivity(Intent(this, MainActivity::class.java).putExtra("doc", file.path))
@@ -262,9 +262,9 @@ class HomeActivity : Activity() {
         val bar = LinearLayout(this)
         var dialog: Dialog? = null
         for ((label, image, action) in listOf<Triple<String, Int, () -> Unit>>(
-            Triple("Impor File", R.drawable.ic_file, { pick("application/pdf", 1) }),
-            Triple("Impor Gambar", R.drawable.ic_img, { pick("image/*", 2) }),
-            Triple("Memindai", R.drawable.ic_camera,
+            Triple(tr("Impor File"), R.drawable.ic_file, { pick("application/pdf", 1) }),
+            Triple(tr("Impor Gambar"), R.drawable.ic_img, { pick("image/*", 2) }),
+            Triple(tr("Memindai"), R.drawable.ic_camera,
                 { startActivity(Intent(this, MainActivity::class.java).putExtra("scan", true)) })))
             bar.addView(TextView(this).apply {
                 text = label; textSize = 14f; gravity = Gravity.CENTER; setTextColor(ink())
@@ -275,7 +275,7 @@ class HomeActivity : Activity() {
                 setCompoundDrawables(null, icon, null, null)
                 setOnClickListener { dialog?.dismiss(); action() }
             }, LinearLayout.LayoutParams(0, -2, 1f))
-        dialog = sheet(bar, "Tambahkan Berkas")
+        dialog = sheet(bar, tr("Tambahkan Berkas"))
     }
 
     private fun pick(type: String, code: Int) = startActivityForResult(
@@ -286,12 +286,12 @@ class HomeActivity : Activity() {
         if (result != RESULT_OK || data == null) return
         val clip = data.clipData
         val uris = if (clip != null) (0 until clip.itemCount).map { clip.getItemAt(it).uri } else listOfNotNull(data.data)
-        Toast.makeText(this, "Mengimpor...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, tr("Mengimpor..."), Toast.LENGTH_SHORT).show()
         kotlin.concurrent.thread {
             try {
                 if (code == 1) uris.firstOrNull()?.let { importPdf(it) } else imagesToPdf(uris)
             } catch (e: Exception) {
-                runOnUiThread { Toast.makeText(this, "Gagal mengimpor: ${e.message}", Toast.LENGTH_LONG).show() }
+                runOnUiThread { Toast.makeText(this, tr("Gagal mengimpor: %s", e.message), Toast.LENGTH_LONG).show() }
             }
         }
     }

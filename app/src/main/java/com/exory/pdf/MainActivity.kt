@@ -65,15 +65,15 @@ class MainActivity : Activity() {
         val bar = LinearLayout(this)
         fun button(label: String, needsDoc: Boolean = true, action: () -> Unit) {
             actions[label] = {
-                if (busy) toast("Tunggu proses selesai")
-                else if (needsDoc && renderer == null) toast("Buka PDF dulu")
+                if (busy) toast(tr("Tunggu proses selesai"))
+                else if (needsDoc && renderer == null) toast(tr("Buka PDF dulu"))
                 else action()
             }
         }
         button("Buka", false) { pick(OPEN, Intent.ACTION_OPEN_DOCUMENT) }
         button("Scan", false) { scan() }
-        button("Cari") { ask("Cari teks") { search(it) } }
-        button("Ke halaman") { ask("Nomor halaman") { s -> s.toIntOrNull()?.let { go(it - 1) } } }
+        button("Cari") { ask(tr("Cari teks")) { search(it) } }
+        button("Ke halaman") { ask(tr("Nomor halaman")) { s -> s.toIntOrNull()?.let { go(it - 1) } } }
         button("Zoom +") { setZoom(zoom * 1.25f) }
         button("Zoom -") { setZoom(zoom / 1.25f) }
         button("Mode malam") {
@@ -87,7 +87,7 @@ class MainActivity : Activity() {
         button("Pena") { annotate(false) }
         button("Stabilo") { annotate(true) }
         button("Tanda tangan") { sign() }
-        button("Teks") { ask("Teks (satu baris)") { if (it.isNotEmpty()) put(textImage(it), null) } }
+        button("Teks") { ask(tr("Teks (satu baris)")) { if (it.isNotEmpty()) put(textImage(it), null) } }
         button("Putar halaman") { val p = current(); edit { it.getPage(p).apply { rotation = (rotation + 90) % 360 } } }
         button("Hapus halaman") { delete() }
         button("Gabung") { pick(MERGE, Intent.ACTION_OPEN_DOCUMENT) }
@@ -104,8 +104,8 @@ class MainActivity : Activity() {
         button("Garis besar") { outline() }
         button("Halaman") { panel("Halaman", listOf("Ke halaman", "Bookmark", "Putar halaman",
             "Hapus halaman", "Gabung", "Nomor halaman", "Putar tampilan")) }
-        button("Ekstraksi Halaman") { ask("Rentang, contoh 2-5") { extract(it) } }
-        button("Susun Ulang") { ask("Pindahkan halaman, contoh 3-1") { move(it) } }
+        button("Ekstraksi Halaman") { ask(tr("Rentang, contoh 2-5")) { extract(it) } }
+        button("Susun Ulang") { ask(tr("Pindahkan halaman, contoh 3-1")) { move(it) } }
         button("Konversi") { panel("Konversi", listOf("Simpan PDF", "Ke PNG", "Ke TXT", "OCR halaman", "OCR semua")) }
         button("Simpan PDF") { pick(SAVE, Intent.ACTION_CREATE_DOCUMENT) }
         button("Ke PNG") { exportImage() }
@@ -114,11 +114,11 @@ class MainActivity : Activity() {
         button("OCR halaman") { current().let { ocr(it..it) } }
         button("OCR semua") { ocr(null) }
         button("Nomor halaman") { edit { numberPages(it) } }
-        button("Tanda Air") { ask("Teks watermark") { t -> if (t.isNotEmpty()) edit { watermark(it, t) } } }
+        button("Tanda Air") { ask(tr("Teks watermark")) { t -> if (t.isNotEmpty()) edit { watermark(it, t) } } }
         button("Kompres File") {
-            AlertDialog.Builder(this).setTitle("Kompres File")
-                .setMessage("Halaman diubah menjadi gambar. Teks tidak bisa dicari atau disalin lagi, dan ukuran belum tentu lebih kecil.")
-                .setPositiveButton("Lanjutkan") { _, _ -> compress() }.setNegativeButton("Batal", null).show()
+            AlertDialog.Builder(this).setTitle(tr("Kompres File"))
+                .setMessage(tr("Halaman diubah menjadi gambar. Teks tidak bisa dicari atau disalin lagi, dan ukuran belum tentu lebih kecil."))
+                .setPositiveButton(tr("Lanjutkan")) { _, _ -> compress() }.setNegativeButton(tr("Batal"), null).show()
         }
         button("Kata Sandi") { lock() }
         button("Cetak") { print() }
@@ -126,7 +126,7 @@ class MainActivity : Activity() {
             val pins = getSharedPreferences("bintang", MODE_PRIVATE)
             val pinned = !pins.getBoolean(name, false)
             pins.edit().putBoolean(name, pinned).apply()
-            toast(if (pinned) "📌 Disematkan di atas beranda" else "Sematan dilepas") }
+            toast(if (pinned) "📌 Disematkan di atas beranda" else tr("Sematan dilepas")) }
 
         fun flat(label: String, action: () -> Unit) = ImageButton(this).apply {
             setImageDrawable(icon(label)); contentDescription = label
@@ -143,7 +143,7 @@ class MainActivity : Activity() {
                 addView(LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
                     addView(TextView(context).apply {
-                        text = label; textSize = 15f; gravity = android.view.Gravity.CENTER; setPadding(0, 16, 0, 16)
+                        text = tr(label); textSize = 15f; gravity = android.view.Gravity.CENTER; setPadding(0, 16, 0, 16)
                         setTextColor(if (active) accent() else ink())
                     }, -1, -2)
                     addView(View(context).apply { if (active) setBackgroundColor(accent()) }, -1, 6)
@@ -151,7 +151,7 @@ class MainActivity : Activity() {
                 }, LinearLayout.LayoutParams(0, -2, 1f))
         }
 
-        status = TextView(this).apply { text = "Belum ada dokumen"; setPadding(24, 12, 24, 12) }
+        status = TextView(this).apply { text = tr("Belum ada dokumen"); setPadding(24, 12, 24, 12) }
         list = ListView(this).apply { dividerHeight = 16; isVerticalScrollBarEnabled = false }
         // LinearLayout di tengah agar lebar ListView bisa melebihi layar saat zoom
         val holder = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL }
@@ -191,8 +191,8 @@ class MainActivity : Activity() {
             d.documentCatalog.documentOutline?.children()?.mapNotNull { item ->
                 item.findDestinationPage(d)?.let { item.title to d.pages.indexOf(it) } }.orEmpty()
         }
-        if (items.isEmpty()) return choose("Tanpa garis besar. Bookmark", marks())
-        AlertDialog.Builder(this).setTitle("Garis besar")
+        if (items.isEmpty()) return choose(tr("Tanpa garis besar. Bookmark"), marks())
+        AlertDialog.Builder(this).setTitle(tr("Garis besar"))
             .setItems(items.map { it.first }.toTypedArray()) { _, i -> go(items[i].second) }.show()
     }
 
@@ -207,7 +207,7 @@ class MainActivity : Activity() {
     private fun move(input: String) {
         val p = input.split("-").mapNotNull { it.trim().toIntOrNull() }
         val count = renderer!!.pageCount
-        if (p.size != 2 || p.any { it < 1 || it > count } || p[0] == p[1]) return toast("Isian tidak valid")
+        if (p.size != 2 || p.any { it < 1 || it > count } || p[0] == p[1]) return toast(tr("Isian tidak valid"))
         edit { d ->
             val page = d.getPage(p[0] - 1)
             d.removePage(page)
@@ -255,13 +255,13 @@ class MainActivity : Activity() {
             })
         })
             .setPositiveButton("OK") { _, _ -> done(input.text.toString()) }
-            .setNegativeButton("Batal", null).show()
+            .setNegativeButton(tr("Batal"), null).show()
     }
 
-    private fun lock() = passwordBox("Kata sandi baru (minimal 6 karakter)") { secret ->
-        if (secret.length < 6) toast("Kata sandi terlalu pendek")
-        else passwordBox("Ulangi kata sandi") { again ->
-        if (again != secret) toast("Kata sandi tidak sama")
+    private fun lock() = passwordBox(tr("Kata sandi baru (minimal 6 karakter)")) { secret ->
+        if (secret.length < 6) toast(tr("Kata sandi terlalu pendek"))
+        else passwordBox(tr("Ulangi kata sandi")) { again ->
+        if (again != secret) toast(tr("Kata sandi tidak sama"))
         else export("terkunci.pdf", "application/pdf") { out ->
             PDDocument.load(work).use { doc ->
                 val policy = StandardProtectionPolicy(secret, secret, AccessPermission())
@@ -274,7 +274,7 @@ class MainActivity : Activity() {
     }
 
     // PDF terkunci: salinan kerja di dalam aplikasi disimpan tanpa kata sandi
-    private fun unlock() = passwordBox("PDF terkunci, masukkan kata sandi") { secret ->
+    private fun unlock() = passwordBox(tr("PDF terkunci, masukkan kata sandi")) { secret ->
         try {
             val out = File(cacheDir, "out.pdf")
             PDDocument.load(work, secret).use { it.isAllSecurityToBeRemoved = true; it.save(out) }
@@ -282,7 +282,7 @@ class MainActivity : Activity() {
             this.secret = secret
             show(0)
         } catch (e: Exception) {
-            toast("Kata sandi salah atau file rusak")
+            toast(tr("Kata sandi salah atau file rusak"))
         }
     }
 
@@ -317,7 +317,7 @@ class MainActivity : Activity() {
     }
 
     private fun tile(unused: String, label: String, action: () -> Unit) = TextView(this).apply {
-        text = label; textSize = 12f; gravity = android.view.Gravity.CENTER
+        text = tr(label); textSize = 12f; gravity = android.view.Gravity.CENTER
         setTextColor(ink()); setPadding(4, 18, 4, 18); compoundDrawablePadding = 8
         setCompoundDrawablesWithIntrinsicBounds(null, icon(label), null, null)
         val ripple = android.util.TypedValue()
@@ -329,13 +329,13 @@ class MainActivity : Activity() {
     // Item berawalan # menjadi judul kelompok
     private fun panel(title: String, items: List<String>) {
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 8, 24, 16) }
-        val dialog = AlertDialog.Builder(this).setTitle(title)
+        val dialog = AlertDialog.Builder(this).setTitle(tr(title))
             .setView(ScrollView(this).apply { addView(box) }).create()
         var row: LinearLayout? = null
         for (item in items) {
             if (item.startsWith("#")) {
                 box.addView(TextView(this).apply {
-                    text = item.drop(1); textSize = 13f; setTextColor(accent()); setPadding(16, 16, 0, 0) })
+                    text = tr(item.drop(1)); textSize = 13f; setTextColor(accent()); setPadding(16, 16, 0, 0) })
                 row = null
                 continue
             }
@@ -376,7 +376,7 @@ class MainActivity : Activity() {
                 }
                 temp.renameTo(target)
             } catch (e: Exception) {
-                runOnUiThread { toast("Gagal menyimpan otomatis") }
+                runOnUiThread { toast(tr("Gagal menyimpan otomatis")) }
             }
         }
     }
@@ -412,13 +412,13 @@ class MainActivity : Activity() {
             EXPORT -> writer?.let { write ->
                 background {
                     contentResolver.openOutputStream(uri, "wt")!!.use(write)
-                    runOnUiThread { toast("Tersimpan") }
+                    runOnUiThread { toast(tr("Tersimpan")) }
                 }
             }
             SAVE -> try {
                 contentResolver.openOutputStream(uri, "wt")!!.use { out -> work.inputStream().use { it.copyTo(out) } }
-                toast("Tersimpan")
-            } catch (e: Exception) { toast("Gagal menyimpan: ${e.message}") }
+                toast(tr("Tersimpan"))
+            } catch (e: Exception) { toast(tr("Gagal menyimpan: %s", e.message)) }
         }
     }
 
@@ -438,7 +438,7 @@ class MainActivity : Activity() {
             val s = getSharedPreferences("atur", MODE_PRIVATE)
             show(if (s.getBoolean("lanjut", true)) getSharedPreferences("posisi", MODE_PRIVATE).getInt(name, 0) else 0)
         } catch (e: Exception) {
-            if (e is SecurityException) unlock() else toast("Tidak bisa membuka, file mungkin rusak")
+            if (e is SecurityException) unlock() else toast(tr("Tidak bisa membuka, file mungkin rusak"))
         }
     }
 
@@ -448,7 +448,7 @@ class MainActivity : Activity() {
         renderer = PdfRenderer(ParcelFileDescriptor.open(work, ParcelFileDescriptor.MODE_READ_ONLY))
         list.adapter = Pages()
         go(page)
-        status.text = "$name - ${renderer!!.pageCount} halaman"
+        status.text = tr("%s - %s halaman", name, renderer!!.pageCount)
     }
 
     private inner class Pages : BaseAdapter() {
@@ -509,27 +509,27 @@ class MainActivity : Activity() {
     private fun mark() {
         val page = current()
         prefs().edit().putStringSet(name, (marks() + page).map { it.toString() }.toSet()).apply()
-        toast("Halaman ${page + 1} ditandai")
+        toast(tr("Halaman %s ditandai", page + 1))
     }
 
     private fun bookmarks() {
         val pages = marks()
-        if (pages.isEmpty()) return toast("Belum ada bookmark")
-        AlertDialog.Builder(this).setTitle("Bookmark")
-            .setItems(pages.map { "Halaman ${it + 1}" }.toTypedArray()) { _, i ->
-                AlertDialog.Builder(this).setTitle("Halaman ${pages[i] + 1}")
-                    .setPositiveButton("Buka") { _, _ -> go(pages[i]) }
-                    .setNegativeButton("Hapus") { _, _ ->
+        if (pages.isEmpty()) return toast(tr("Belum ada bookmark"))
+        AlertDialog.Builder(this).setTitle(tr("Bookmark"))
+            .setItems(pages.map { tr("Halaman %s", it + 1) }.toTypedArray()) { _, i ->
+                AlertDialog.Builder(this).setTitle(tr("Halaman %s", pages[i] + 1))
+                    .setPositiveButton(tr("Buka")) { _, _ -> go(pages[i]) }
+                    .setNegativeButton(tr("Hapus")) { _, _ ->
                         prefs().edit().putStringSet(name, (pages - pages[i]).map { it.toString() }.toSet()).apply()
                         bookmarks()
                     }.show()
-            }.setNegativeButton("Tutup", null).show()
+            }.setNegativeButton(tr("Tutup"), null).show()
     }
 
     private fun choose(title: String, pages: List<Int>) {
-        if (pages.isEmpty()) return toast("$title: tidak ada")
+        if (pages.isEmpty()) return toast(tr("%s: tidak ada", title))
         AlertDialog.Builder(this).setTitle(title)
-            .setItems(pages.map { "Halaman ${it + 1}" }.toTypedArray()) { _, i -> go(pages[i]) }.show()
+            .setItems(pages.map { tr("Halaman %s", it + 1) }.toTypedArray()) { _, i -> go(pages[i]) }.show()
     }
 
     private fun ask(title: String, done: (String) -> Unit) {
@@ -540,9 +540,9 @@ class MainActivity : Activity() {
 
     private fun background(job: () -> Unit) {
         busy = true
-        status.text = "Memproses..."
+        status.text = tr("Memproses...")
         thread {
-            try { job() } catch (e: Exception) { runOnUiThread { toast("Gagal: ${e.message}") } }
+            try { job() } catch (e: Exception) { runOnUiThread { toast(tr("Gagal: %s", e.message)) } }
             runOnUiThread { busy = false; status.text = name; autosave() }
         }
     }
@@ -558,7 +558,7 @@ class MainActivity : Activity() {
                     stripper.getText(doc).contains(query, ignoreCase = true)
                 }
             }
-            runOnUiThread { choose("Hasil pencarian", hits) }
+            runOnUiThread { choose(tr("Hasil pencarian"), hits) }
         }
     }
 
@@ -598,7 +598,7 @@ class MainActivity : Activity() {
             .build()
         GmsDocumentScanning.getClient(options).getStartScanIntent(this)
             .addOnSuccessListener { startIntentSenderForResult(it, SCAN, null, 0, 0, 0) }
-            .addOnFailureListener { toast("Scan tidak tersedia: ${it.message}") }
+            .addOnFailureListener { toast(tr("Scan tidak tersedia: %s", it.message)) }
     }
 
     private fun ocr(pages: IntRange?) = background {
@@ -607,12 +607,12 @@ class MainActivity : Activity() {
     }
 
     private fun showText(text: String) {
-        if (text.isBlank()) return toast("Tidak ada teks terbaca")
+        if (text.isBlank()) return toast(tr("Tidak ada teks terbaca"))
         val view = TextView(this).apply { this.text = text; setTextIsSelectable(true); setPadding(40, 24, 40, 24) }
-        AlertDialog.Builder(this).setTitle("Hasil OCR")
+        AlertDialog.Builder(this).setTitle(tr("Hasil OCR"))
             .setView(ScrollView(this).apply { addView(view) })
-            .setPositiveButton("Simpan TXT") { _, _ -> export("txt", "text/plain") { it.write(text.toByteArray()) } }
-            .setNegativeButton("Tutup", null).show()
+            .setPositiveButton(tr("Simpan TXT")) { _, _ -> export("txt", "text/plain") { it.write(text.toByteArray()) } }
+            .setNegativeButton(tr("Tutup"), null).show()
     }
 
     private fun export(suffix: String, mime: String, write: (java.io.OutputStream) -> Unit) {
@@ -625,7 +625,7 @@ class MainActivity : Activity() {
     private fun extract(range: String) {
         val parts = range.split("-").mapNotNull { it.trim().toIntOrNull() }
         if (parts.size != 2 || parts[0] < 1 || parts[1] > renderer!!.pageCount || parts[0] > parts[1])
-            return toast("Rentang tidak valid")
+            return toast(tr("Rentang tidak valid"))
         export("hal-${parts[0]}-${parts[1]}.pdf", "application/pdf") { out ->
             PDDocument.load(work).use { source ->
                 PDDocument().use { target ->
@@ -654,8 +654,8 @@ class MainActivity : Activity() {
             put(bitmap, 0.3f)
         }
         if (!file.exists()) return create()
-        AlertDialog.Builder(this).setTitle("Tanda tangan")
-            .setItems(arrayOf("Tempel yang tersimpan", "Buat baru", "Hapus yang tersimpan")) { _, i ->
+        AlertDialog.Builder(this).setTitle(tr("Tanda tangan"))
+            .setItems(arrayOf(tr("Tempel yang tersimpan"), tr("Buat baru"), tr("Hapus yang tersimpan"))) { _, i ->
                 when (i) {
                     0 -> BitmapFactory.decodeFile(file.path)?.let { put(it, 0.3f) }
                     1 -> create()
@@ -677,11 +677,11 @@ class MainActivity : Activity() {
     }
 
     private fun delete() {
-        if (renderer!!.pageCount < 2) return toast("Hanya ada satu halaman")
+        if (renderer!!.pageCount < 2) return toast(tr("Hanya ada satu halaman"))
         val page = current()
-        AlertDialog.Builder(this).setTitle("Hapus halaman ${page + 1}?")
-            .setPositiveButton("Hapus") { _, _ -> edit { it.removePage(page) } }
-            .setNegativeButton("Batal", null).show()
+        AlertDialog.Builder(this).setTitle(tr("Hapus halaman %s?", page + 1))
+            .setPositiveButton(tr("Hapus")) { _, _ -> edit { it.removePage(page) } }
+            .setNegativeButton(tr("Batal"), null).show()
     }
 
     private fun toast(text: String) { Toast.makeText(this, text, Toast.LENGTH_SHORT).show() }

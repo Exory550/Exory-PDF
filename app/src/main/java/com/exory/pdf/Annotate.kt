@@ -98,7 +98,7 @@ fun Activity.drawOn(page: Bitmap, marker: Boolean, done: (List<List<PointF>>, Li
         bar.addView(Button(this).apply { text = label; setOnClickListener { action() } },
             LinearLayout.LayoutParams(0, -2, 1f))
     }
-    button("Batal") { dialog.dismiss() }
+    button(tr("Batal")) { dialog.dismiss() }
     button("🔍−") { view.zoomBy(0.67f) }
     button("🔍+") { view.zoomBy(1.5f) }
     button("↶") { view.strokes.removeLastOrNull(); view.colors.removeLastOrNull(); view.invalidate() }

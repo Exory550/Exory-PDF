@@ -58,9 +58,9 @@ private class SignPad(context: Context) : View(context) {
 fun Activity.signature(done: (Bitmap) -> Unit) {
     val pad = SignPad(this)
     sheet(pad, listOf(
-        "Batal" to { d -> d.dismiss() },
-        "Ulangi" to { _ -> pad.path.reset(); pad.invalidate() },
-        "Simpan" to { d -> pad.export()?.let { d.dismiss(); done(it) } }))
+        tr("Batal") to { d -> d.dismiss() },
+        tr("Ulangi") to { _ -> pad.path.reset(); pad.invalidate() },
+        tr("Simpan") to { d -> pad.export()?.let { d.dismiss(); done(it) } }))
 }
 
 fun textImage(text: String): Bitmap {
@@ -103,8 +103,8 @@ fun Activity.place(page: Bitmap, item: Bitmap, size: Float, done: (PointF, Float
     val view = PlaceView(this, page, item, size)
     fun resize(factor: Float) { view.size = (view.size * factor).coerceIn(0.05f, 0.95f); view.invalidate() }
     sheet(view, listOf(
-        "Batal" to { d -> d.dismiss() },
-        "Kecil" to { _ -> resize(0.85f) },
-        "Besar" to { _ -> resize(1.18f) },
-        "Tempel" to { d -> view.point?.let { d.dismiss(); done(it, view.size) } }))
+        tr("Batal") to { d -> d.dismiss() },
+        tr("Kecil") to { _ -> resize(0.85f) },
+        tr("Besar") to { _ -> resize(1.18f) },
+        tr("Tempel") to { d -> view.point?.let { d.dismiss(); done(it, view.size) } }))
 }

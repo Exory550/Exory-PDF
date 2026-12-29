@@ -38,29 +38,29 @@ class SettingsActivity : Activity() {
             }
 
         page.addView(TextView(this).apply {
-            text = "←  Pengaturan"; textSize = 22f; setTextColor(ink()); setPadding(48, 40, 48, 0)
+            text = tr("←  Pengaturan"); textSize = 22f; setTextColor(ink()); setPadding(48, 40, 48, 0)
             setOnClickListener { finish() } })
-        header("Tampilan")
-        choice("Tema", "tema", listOf("Ikuti sistem", "Terang", "Gelap", "AMOLED hitam pekat", "Material You (Android 12+)")) {
+        header(tr("Tampilan"))
+        choice(tr("Tema"), "tema", listOf(tr("Ikuti sistem"), tr("Terang"), tr("Gelap"), tr("AMOLED hitam pekat"), "Material You (Android 12+)")) {
             if (it == 1) s.edit().putBoolean("malam", false).apply() }
-        toggle("Mode malam PDF", "Warna halaman dibalik", "malam")
-        header("Membaca")
-        toggle("Lanjutkan membaca", "Buka di halaman terakhir", "lanjut", true)
-        toggle("Layar tetap menyala", "Saat membaca PDF", "nyala")
-        header("File")
-        choice("Urutkan file", "urut", listOf("Terbaru", "Nama", "Ukuran"))
-        toggle("Balik urutan", "Z–A, terlama, atau terkecil dulu", "balik")
-        row("Bersihkan cache", "Hapus file sementara") {
+        toggle(tr("Mode malam PDF"), tr("Warna halaman dibalik"), "malam")
+        header(tr("Membaca"))
+        toggle(tr("Lanjutkan membaca"), tr("Buka di halaman terakhir"), "lanjut", true)
+        toggle(tr("Layar tetap menyala"), tr("Saat membaca PDF"), "nyala")
+        header(tr("File"))
+        choice(tr("Urutkan file"), "urut", listOf(tr("Terbaru"), tr("Nama"), tr("Ukuran")))
+        toggle(tr("Balik urutan"), tr("Z–A, terlama, atau terkecil dulu"), "balik")
+        row(tr("Bersihkan cache"), tr("Hapus file sementara")) {
             cacheDir.deleteRecursively()
-            Toast.makeText(this, "Cache dibersihkan", Toast.LENGTH_SHORT).show() }
+            Toast.makeText(this, tr("Cache dibersihkan"), Toast.LENGTH_SHORT).show() }
         header("AI")
-        row("Pengaturan AI", "API key, model, bahasa jawaban") {
+        row(tr("Pengaturan AI"), tr("API key, model, bahasa jawaban")) {
             startActivity(Intent(this, AiSettingsActivity::class.java)) }
-        header("Tentang")
-        row("Exory PDF", "Versi " + packageManager.getPackageInfo(packageName, 0).versionName) {}
-        row("Kode sumber", "github.com/Exory550/Exory-PDF") {
+        header(tr("Tentang"))
+        row("Exory PDF", tr("Versi ") + packageManager.getPackageInfo(packageName, 0).versionName) {}
+        row(tr("Kode sumber"), "github.com/Exory550/Exory-PDF") {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/Exory550/Exory-PDF"))) }
-        row("Pustaka", "PdfBox-Android, Google ML Kit, AndroidX") {}
+        row(tr("Pustaka"), "PdfBox-Android, Google ML Kit, AndroidX") {}
         setContentView(ScrollView(this).apply { addView(page) })
     }
 }
