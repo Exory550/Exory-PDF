@@ -1,0 +1,5 @@
+<resources>
+    <color name="ic_bg">#FFFFFF</color>
+    <color name="splash_bg">#1B2441</color>
+    <style name="AppTheme" parent="@android:style/Theme.Material.Light.NoActionBar" />
+</resources>
