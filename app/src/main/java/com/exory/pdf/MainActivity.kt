@@ -2,6 +2,8 @@ package com.exory.pdf
 
 import android.app.Activity
 import android.app.AlertDialog
+import com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission
+import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
@@ -80,7 +82,7 @@ class MainActivity : Activity() {
             Triple("📝", "Anotasi", { panel("Anotasi", listOf("Pena", "Stabilo", "Teks", "Tandai", "Mode malam")) }),
             Triple("✍️", "Tanda tangani", { actions["Tanda tangan"]!!() }),
             Triple("⋮", "Lebih lanjut", { panel("Lebih lanjut", listOf("Halaman", "Ekstraksi Halaman",
-                "Susun Ulang", "Konversi", "Tanda Air", "Kompres File", "Bintang")) })))
+                "Susun Ulang", "Konversi", "Tanda Air", "Kompres File", "Kata Sandi", "Bintang")) })))
             bar.addView(tile(icon, title, action), LinearLayout.LayoutParams(0, -2, 1f))
         button("Garis besar") { outline() }
         button("Halaman") { panel("Halaman", listOf("Ke halaman", "Bookmark", "Putar halaman",
@@ -97,11 +99,12 @@ class MainActivity : Activity() {
         button("Nomor halaman") { edit { numberPages(it) } }
         button("Tanda Air") { ask("Teks watermark") { t -> if (t.isNotEmpty()) edit { watermark(it, t) } } }
         button("Kompres File") { compress() }
+        button("Kata Sandi") { lock() }
         button("Bintang") {
             getSharedPreferences("bintang", MODE_PRIVATE).edit().putBoolean(name, true).apply(); toast("Ditandai bintang") }
 
         fun flat(label: String, action: () -> Unit) = Button(this).apply {
-            text = label; isAllCaps = false; setBackgroundColor(Color.TRANSPARENT); setOnClickListener { action() } }
+            text = label; isAllCaps = false; textSize = if (label.length <= 2) 30f else 17f; setBackgroundColor(Color.TRANSPARENT); setOnClickListener { action() } }
         val top = LinearLayout(this).apply {
             addView(flat("←") { finish() })
             addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
@@ -190,6 +193,39 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun passwordBox(title: String, done: (String) -> Unit) {
+        val input = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        AlertDialog.Builder(this).setTitle(title).setView(input)
+            .setPositiveButton("OK") { _, _ -> done(input.text.toString()) }
+            .setNegativeButton("Batal", null).show()
+    }
+
+    private fun lock() = passwordBox("Kata sandi baru (minimal 6 karakter)") { secret ->
+        if (secret.length < 6) toast("Kata sandi terlalu pendek")
+        else export("terkunci.pdf", "application/pdf") { out ->
+            PDDocument.load(work).use { doc ->
+                val policy = StandardProtectionPolicy(secret, secret, AccessPermission())
+                policy.encryptionKeyLength = 256
+                doc.protect(policy)
+                doc.save(out)
+            }
+        }
+    }
+
+    // PDF terkunci: salinan kerja di dalam aplikasi disimpan tanpa kata sandi
+    private fun unlock() = passwordBox("PDF terkunci, masukkan kata sandi") { secret ->
+        try {
+            val out = File(cacheDir, "out.pdf")
+            PDDocument.load(work, secret).use { it.isAllSecurityToBeRemoved = true; it.save(out) }
+            out.renameTo(work)
+            show(0)
+        } catch (e: Exception) {
+            toast("Kata sandi salah atau file rusak")
+        }
+    }
+
     private fun share() {
         if (renderer == null) return
         val copy = File(File(cacheDir, "share").apply { mkdirs() }, name)
@@ -219,7 +255,7 @@ class MainActivity : Activity() {
             "Mode malam" to "🌙", "Putar tampilan" to "🔄", "Tandai" to "📌", "Bookmark" to "🔖",
             "Pena" to "🖊️", "Stabilo" to "🖍️", "Tanda tangan" to "✍️", "Teks" to "🔤",
             "Putar halaman" to "↩️", "Hapus halaman" to "🗑️", "Halaman" to "▦", "Ekstraksi Halaman" to "📤",
-            "Susun Ulang" to "↕️", "Konversi" to "🔁", "Tanda Air" to "💧", "Kompres File" to "🗜️", "Bintang" to "⭐",
+            "Susun Ulang" to "↕️", "Konversi" to "🔁", "Tanda Air" to "💧", "Kompres File" to "🗜️", "Bintang" to "⭐", "Kata Sandi" to "🔒",
             "Simpan PDF" to "💾", "Ke PNG" to "🖼️", "Ke TXT" to "📃", "OCR halaman" to "🔎", "OCR semua" to "📚",
             "Nomor halaman" to "#️⃣")
         val grid = GridLayout(this).apply { columnCount = 3; setPadding(16, 16, 16, 16) }
@@ -304,7 +340,7 @@ class MainActivity : Activity() {
             else if (intent.getStringExtra("doc") == null) name = freeName(name)
             show(0)
         } catch (e: Exception) {
-            toast("Tidak bisa membuka (rusak atau berpassword)")
+            if (e is SecurityException) unlock() else toast("Tidak bisa membuka, file mungkin rusak")
         }
     }
 

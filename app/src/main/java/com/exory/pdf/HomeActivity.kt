@@ -94,11 +94,26 @@ class HomeActivity : Activity() {
     } catch (e: Exception) { null }
 
     private fun fileMenu(file: File) {
-        AlertDialog.Builder(this).setTitle(file.name).setItems(arrayOf("Bintang / lepas bintang", "Hapus")) { _, i ->
+        AlertDialog.Builder(this).setTitle(file.name).setItems(arrayOf("Bintang / lepas bintang", "Ganti nama", "Hapus")) { _, i ->
             if (i == 0) { stars().edit().putBoolean(file.name, !stars().getBoolean(file.name, false)).apply(); refresh() }
+            else if (i == 1) rename(file)
             else AlertDialog.Builder(this).setTitle("Hapus ${file.name}?")
                 .setPositiveButton("Hapus") { _, _ -> file.delete(); refresh() }.setNegativeButton("Batal", null).show()
         }.show()
+    }
+
+    private fun rename(file: File) {
+        val input = EditText(this).apply { setText(file.nameWithoutExtension) }
+        AlertDialog.Builder(this).setTitle("Ganti nama").setView(input)
+            .setPositiveButton("Simpan") { _, _ ->
+                val name = input.text.toString().replace("/", "-").trim()
+                if (name.isNotEmpty() && name != file.nameWithoutExtension) {
+                    val starred = stars().getBoolean(file.name, false)
+                    val target = File(library(), freeName(name))
+                    if (file.renameTo(target)) stars().edit().putBoolean(target.name, starred).apply()
+                    refresh()
+                }
+            }.setNegativeButton("Batal", null).show()
     }
 
     private fun open(file: File) = startActivity(Intent(this, MainActivity::class.java).putExtra("doc", file.path))
