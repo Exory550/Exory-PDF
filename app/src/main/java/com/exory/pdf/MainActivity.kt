@@ -31,12 +31,13 @@ class MainActivity : Activity() {
     private lateinit var list: ListView
     private lateinit var status: TextView
     private var renderer: PdfRenderer? = null
-    private val work by lazy { File(cacheDir, "work.pdf") }
+    private val work by lazy { File(filesDir, "work.pdf") }
     private var name = "dokumen.pdf"
     private var zoom = 1f
     private var night = false
     private var turn = 0f
     private var busy = false
+    private val actions = mutableMapOf<String, () -> Unit>()
     private var writer: ((java.io.OutputStream) -> Unit)? = null
 
     override fun onCreate(state: Bundle?) {
@@ -44,22 +45,11 @@ class MainActivity : Activity() {
         PDFBoxResourceLoader.init(applicationContext)
         val bar = LinearLayout(this)
         fun button(label: String, needsDoc: Boolean = true, action: () -> Unit) {
-            bar.addView(Button(this).apply {
-                val icon = mapOf("Buka" to "📂", "Scan" to "📷", "Cari" to "🔍", "Ke halaman" to "🔢",
-                    "Zoom +" to "➕", "Zoom -" to "➖", "Mode malam" to "🌙", "Putar tampilan" to "🔄",
-                    "Tandai" to "📌", "Bookmark" to "🔖", "Pena" to "✏️", "Stabilo" to "🖍️",
-                    "Tanda tangan" to "✍️", "Teks" to "🔤", "Putar halaman" to "↩️",
-                    "Hapus halaman" to "🗑️", "Alat" to "🧰", "Gabung" to "🔗", "Simpan" to "💾")[label]
-                text = "${icon ?: ""}\n$label"
-                isAllCaps = false
-                textSize = 12f
-                setBackgroundResource(android.R.drawable.list_selector_background)
-                setOnClickListener {
-                    if (busy) toast("Tunggu proses selesai")
-                    else if (needsDoc && renderer == null) toast("Buka PDF dulu")
-                    else action()
-                }
-            })
+            actions[label] = {
+                if (busy) toast("Tunggu proses selesai")
+                else if (needsDoc && renderer == null) toast("Buka PDF dulu")
+                else action()
+            }
         }
         button("Buka", false) { pick(OPEN, Intent.ACTION_OPEN_DOCUMENT) }
         button("Scan", false) { scan() }
@@ -81,18 +71,89 @@ class MainActivity : Activity() {
         button("Gabung") { pick(MERGE, Intent.ACTION_OPEN_DOCUMENT) }
         button("Simpan") { pick(SAVE, Intent.ACTION_CREATE_DOCUMENT) }
 
+        val menus = listOf(
+            Triple("📁", "File", listOf("Buka", "Scan", "Gabung", "Simpan")),
+            Triple("👁️", "Tampilan", listOf("Cari", "Ke halaman", "Zoom +", "Zoom -",
+                "Mode malam", "Putar tampilan", "Tandai", "Bookmark")),
+            Triple("✏️", "Edit", listOf("Pena", "Stabilo", "Tanda tangan", "Teks",
+                "Putar halaman", "Hapus halaman")),
+            Triple("🧰", "Alat", emptyList()))
+        for ((icon, title, items) in menus) bar.addView(tile(icon, title) {
+            if (items.isEmpty()) actions[title]?.invoke() else panel(title, items)
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+
         status = TextView(this).apply { text = "Tekan Buka untuk memilih PDF"; setPadding(24, 12, 24, 12) }
         list = ListView(this).apply { dividerHeight = 16 }
         // LinearLayout di tengah agar lebar ListView bisa melebihi layar saat zoom
-        val holder = LinearLayout(this)
+        val holder = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL }
         holder.addView(list, resources.displayMetrics.widthPixels, -1)
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            addView(HorizontalScrollView(context).apply { addView(bar) })
-            addView(HorizontalScrollView(context).apply { addView(holder) }, LinearLayout.LayoutParams(-1, 0, 1f))
+            val scroller = HorizontalScrollView(context).apply { isFillViewport = true; addView(holder) }
+            val pinch = PinchLayout(context, { zoom }) { ratio, x, y ->
+                if (renderer != null) pinched(scroller, ratio, x, y)
+            }
+            pinch.addView(scroller)
+            addView(pinch, LinearLayout.LayoutParams(-1, 0, 1f))
+            status.maxLines = 1
+            status.ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
             addView(status)
+            addView(bar)
         })
-        intent.data?.let { open(it) }
+        val incoming = intent.data
+        if (incoming != null) open(incoming) else restore()
+        toast("Exory PDF " + packageManager.getPackageInfo(packageName, 0).versionName)
+    }
+
+    private fun tile(icon: String, label: String, action: () -> Unit) = TextView(this).apply {
+        text = android.text.SpannableString("$icon\n$label").apply {
+            setSpan(android.text.style.RelativeSizeSpan(2.2f), 0, icon.length, 0)
+        }
+        textSize = 13f
+        gravity = android.view.Gravity.CENTER
+        setTextColor(Color.rgb(27, 36, 65))
+        setPadding(4, 20, 4, 20)
+        val ripple = android.util.TypedValue()
+        context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
+        setBackgroundResource(ripple.resourceId)
+        setOnClickListener { action() }
+    }
+
+    private fun panel(title: String, items: List<String>) {
+        val icons = mapOf("Buka" to "📂", "Scan" to "📷", "Gabung" to "🔗", "Simpan" to "💾",
+            "Cari" to "🔍", "Ke halaman" to "🔢", "Zoom +" to "➕", "Zoom -" to "➖",
+            "Mode malam" to "🌙", "Putar tampilan" to "🔄", "Tandai" to "📌", "Bookmark" to "🔖",
+            "Pena" to "🖊️", "Stabilo" to "🖍️", "Tanda tangan" to "✍️", "Teks" to "🔤",
+            "Putar halaman" to "↩️", "Hapus halaman" to "🗑️")
+        val grid = GridLayout(this).apply { columnCount = 3; setPadding(16, 16, 16, 16) }
+        val dialog = AlertDialog.Builder(this).setTitle(title)
+            .setView(ScrollView(this).apply { addView(grid) }).create()
+        val cell = (resources.displayMetrics.widthPixels * 0.27f).toInt()
+        for (item in items) grid.addView(
+            tile(icons[item] ?: "", item) { dialog.dismiss(); actions[item]?.invoke() },
+            GridLayout.LayoutParams().apply { width = cell })
+        dialog.show()
+    }
+
+    private fun session() = getSharedPreferences("sesi", MODE_PRIVATE)
+
+    // Buka kembali dokumen terakhir, termasuk perubahan yang belum disimpan
+    private fun restore() {
+        val old = File(cacheDir, "work.pdf")
+        if (!work.exists() && old.exists()) old.renameTo(work)
+        if (!work.exists()) return
+        try {
+            name = session().getString("nama", name)!!
+            show(session().getInt("halaman", 0))
+        } catch (e: Exception) {
+            close()
+            toast("Dokumen terakhir tidak bisa dibuka")
+        }
+    }
+
+    override fun onPause() {
+        if (renderer != null) session().edit().putString("nama", name).putInt("halaman", current()).apply()
+        super.onPause()
     }
 
     private fun pick(code: Int, action: String) {
@@ -180,9 +241,19 @@ class MainActivity : Activity() {
     private fun go(page: Int) { list.setSelection(page.coerceIn(0, (renderer!!.pageCount - 1))) }
     private fun refresh() { (list.adapter as BaseAdapter).notifyDataSetChanged() }
     private fun setZoom(z: Float) {
-        zoom = z.coerceIn(1f, 3f)
+        zoom = z.coerceIn(0.5f, 3f)
         list.layoutParams = list.layoutParams.apply { width = (resources.displayMetrics.widthPixels * zoom).toInt() }
         refresh()
+    }
+
+    // Jaga agar titik di antara kedua jari tetap di tempatnya setelah zoom
+    private fun pinched(scroller: HorizontalScrollView, ratio: Float, x: Float, y: Float) {
+        val page = list.firstVisiblePosition
+        val top = list.getChildAt(0)?.top ?: 0
+        val left = scroller.scrollX
+        setZoom(zoom * ratio)
+        list.setSelectionFromTop(page, (y - (y - top) * ratio).toInt())
+        scroller.post { scroller.post { scroller.scrollTo(((left + x) * ratio - x).toInt(), 0) } }
     }
 
     private fun prefs() = getSharedPreferences("bookmark", MODE_PRIVATE)
