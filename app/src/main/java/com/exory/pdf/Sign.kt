@@ -6,15 +6,11 @@ import android.content.Context
 import android.graphics.*
 import android.view.MotionEvent
 import android.view.View
-import android.widget.Button
 import android.widget.LinearLayout
 
-private fun Activity.sheet(view: View, buttons: List<Pair<String, (Dialog) -> Unit>>) {
+private fun Activity.sheet(view: View, buttons: List<Triple<Int, String, (Dialog) -> Unit>>) {
     val dialog = Dialog(this, android.R.style.Theme_Material_Light_NoActionBar)
-    val bar = LinearLayout(this)
-    for ((label, action) in buttons) bar.addView(
-        Button(this).apply { text = label; setOnClickListener { action(dialog) } },
-        LinearLayout.LayoutParams(0, -2, 1f))
+    val bar = toolBar(buttons.map { (image, name, action) -> Triple(image, name, { action(dialog) }) })
     dialog.setContentView(LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         addView(bar)
@@ -58,9 +54,9 @@ private class SignPad(context: Context) : View(context) {
 fun Activity.signature(done: (Bitmap) -> Unit) {
     val pad = SignPad(this)
     sheet(pad, listOf(
-        tr("Batal") to { d -> d.dismiss() },
-        tr("Ulangi") to { _ -> pad.path.reset(); pad.invalidate() },
-        tr("Simpan") to { d -> pad.export()?.let { d.dismiss(); done(it) } }))
+        Triple(R.drawable.bar_close, barLabel("Batal", "Cancel")) { d: Dialog -> d.dismiss() },
+        Triple(R.drawable.bar_undo, barLabel("Ulangi", "Clear")) { _: Dialog -> pad.path.reset(); pad.invalidate() },
+        Triple(R.drawable.bar_check, barLabel("Simpan", "Save")) { d: Dialog -> pad.export()?.let { d.dismiss(); done(it) } }))
 }
 
 fun textImage(text: String): Bitmap {
@@ -103,8 +99,8 @@ fun Activity.place(page: Bitmap, item: Bitmap, size: Float, done: (PointF, Float
     val view = PlaceView(this, page, item, size)
     fun resize(factor: Float) { view.size = (view.size * factor).coerceIn(0.05f, 0.95f); view.invalidate() }
     sheet(view, listOf(
-        tr("Batal") to { d -> d.dismiss() },
-        tr("Kecil") to { _ -> resize(0.85f) },
-        tr("Besar") to { _ -> resize(1.18f) },
-        tr("Tempel") to { d -> view.point?.let { d.dismiss(); done(it, view.size) } }))
+        Triple(R.drawable.bar_close, barLabel("Batal", "Cancel")) { d: Dialog -> d.dismiss() },
+        Triple(R.drawable.bar_zoomout, barLabel("Kecil", "Smaller")) { _: Dialog -> resize(0.85f) },
+        Triple(R.drawable.bar_zoomin, barLabel("Besar", "Bigger")) { _: Dialog -> resize(1.18f) },
+        Triple(R.drawable.bar_check, barLabel("Tempel", "Place")) { d: Dialog -> view.point?.let { d.dismiss(); done(it, view.size) } }))
 }

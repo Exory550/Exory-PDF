@@ -93,25 +93,35 @@ private class DrawView(context: Context, val page: Bitmap, val marker: Boolean) 
 fun Activity.drawOn(page: Bitmap, marker: Boolean, done: (List<List<PointF>>, List<Int>) -> Unit) {
     val dialog = Dialog(this, android.R.style.Theme_Material_Light_NoActionBar)
     val view = DrawView(this, page, marker)
-    val bar = LinearLayout(this)
-    fun button(label: String, action: () -> Unit) {
-        bar.addView(Button(this).apply { text = label; setOnClickListener { action() } },
+    val bar = toolBar(listOf(
+        Triple(R.drawable.bar_close, barLabel("Batal", "Cancel")) { dialog.dismiss() },
+        Triple(R.drawable.bar_zoomout, barLabel("Perkecil", "Zoom out")) { view.zoomBy(0.67f) },
+        Triple(R.drawable.bar_zoomin, barLabel("Perbesar", "Zoom in")) { view.zoomBy(1.5f) },
+        Triple(R.drawable.bar_undo, barLabel("Urungkan", "Undo")) {
+            view.strokes.removeLastOrNull(); view.colors.removeLastOrNull(); view.invalidate() },
+        Triple(R.drawable.bar_check, barLabel("Terapkan", "Apply")) {
+            dialog.dismiss(); if (view.strokes.isNotEmpty()) done(view.strokes, view.colors) }))
+    val palette = LinearLayout(this).apply { setBackgroundColor(Color.WHITE); setPadding(0, 20, 0, 20) }
+    val choices = if (marker) listOf(Color.rgb(255, 220, 0), Color.rgb(60, 220, 90),
+        Color.rgb(60, 170, 255), Color.rgb(190, 110, 255), Color.rgb(255, 140, 0))
+    else listOf(Color.rgb(200, 30, 30), Color.BLACK, Color.rgb(20, 70, 200),
+        Color.rgb(20, 140, 60), Color.rgb(130, 40, 170))
+    val dots = mutableListOf<View>()
+    val size = (40 * resources.displayMetrics.density).toInt()
+    fun mark() = dots.forEachIndexed { i, dot ->
+        dot.background = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setColor(choices[i])
+            if (view.ink == choices[i]) setStroke(size / 8, Color.rgb(27, 36, 65))
+        }
+    }
+    for (color in choices) {
+        val dot = View(this).apply { setOnClickListener { view.ink = color; mark() } }
+        dots.add(dot)
+        palette.addView(LinearLayout(this).apply { gravity = android.view.Gravity.CENTER; addView(dot, size, size) },
             LinearLayout.LayoutParams(0, -2, 1f))
     }
-    button(tr("Batal")) { dialog.dismiss() }
-    button("🔍−") { view.zoomBy(0.67f) }
-    button("🔍+") { view.zoomBy(1.5f) }
-    button("↶") { view.strokes.removeLastOrNull(); view.colors.removeLastOrNull(); view.invalidate() }
-    button("✔") { dialog.dismiss(); if (view.strokes.isNotEmpty()) done(view.strokes, view.colors) }
-    val palette = LinearLayout(this)
-    val choices = if (marker) listOf("🟡" to Color.rgb(255, 220, 0), "🟢" to Color.rgb(60, 220, 90),
-        "🔵" to Color.rgb(60, 170, 255), "🟣" to Color.rgb(190, 110, 255), "🟠" to Color.rgb(255, 140, 0))
-    else listOf("🔴" to Color.rgb(200, 30, 30), "⚫" to Color.BLACK, "🔵" to Color.rgb(20, 70, 200),
-        "🟢" to Color.rgb(20, 140, 60), "🟣" to Color.rgb(130, 40, 170))
-    for ((dot, color) in choices) palette.addView(Button(this).apply {
-        text = dot; textSize = 22f
-        setOnClickListener { view.ink = color }
-    }, LinearLayout.LayoutParams(0, -2, 1f))
+    mark()
     dialog.setContentView(LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         addView(bar)
