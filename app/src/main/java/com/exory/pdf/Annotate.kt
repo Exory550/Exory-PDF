@@ -28,6 +28,9 @@ private class DrawView(context: Context, val page: Bitmap, val marker: Boolean) 
     private var lastX = 0f
     private var lastY = 0f
     private var moving = false
+    private val hold = HoldPan(this, { zoom > 1f },
+        { strokes.removeLastOrNull(); colors.removeLastOrNull(); invalidate() },
+        { dx, dy -> panX += dx; panY += dy; invalidate() })
 
     fun zoomBy(factor: Float) {
         val next = (zoom * factor).coerceIn(1f, 5f)
@@ -68,6 +71,7 @@ private class DrawView(context: Context, val page: Bitmap, val marker: Boolean) 
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (hold.handle(e)) return true
         // Dua jari menggeser halaman, satu jari menggambar
         if (e.actionMasked == MotionEvent.ACTION_DOWN) moving = false
         if (e.pointerCount >= 2) {

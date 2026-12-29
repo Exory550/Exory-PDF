@@ -72,12 +72,30 @@ fun textImage(text: String): Bitmap {
 private class PlaceView(context: Context, val page: Bitmap, val item: Bitmap, var size: Float) : View(context) {
     var point: PointF? = null
     private val area = RectF()
+    private var zoom = 1f
+    private var panX = 0f
+    private var panY = 0f
+    private var before: PointF? = null
+    private val hold = HoldPan(this, { zoom > 1f }, { point = before; invalidate() },
+        { dx, dy -> panX += dx; panY += dy; invalidate() })
+
+    fun zoomBy(factor: Float) {
+        val next = (zoom * factor).coerceIn(1f, 5f)
+        panX *= next / zoom
+        panY *= next / zoom
+        zoom = next
+        invalidate()
+    }
 
     override fun onDraw(canvas: Canvas) {
-        val scale = minOf(width.toFloat() / page.width, height.toFloat() / page.height)
+        val scale = minOf(width.toFloat() / page.width, height.toFloat() / page.height) * zoom
         val w = page.width * scale
         val h = page.height * scale
-        area.set((width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2)
+        val maxX = maxOf(0f, (w - width) / 2)
+        val maxY = maxOf(0f, (h - height) / 2)
+        panX = panX.coerceIn(-maxX, maxX)
+        panY = panY.coerceIn(-maxY, maxY)
+        area.set((width - w) / 2 + panX, (height - h) / 2 + panY, (width + w) / 2 + panX, (height + h) / 2 + panY)
         canvas.drawBitmap(page, null, area, null)
         val p = point ?: return
         val iw = area.width() * size
@@ -88,6 +106,10 @@ private class PlaceView(context: Context, val page: Bitmap, val item: Bitmap, va
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) before = point
+        if (hold.handle(e)) return true
+        // Posisi baru dipasang saat jari diseret atau diangkat, bukan saat baru menyentuh
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) return true
         point = PointF(((e.x - area.left) / area.width()).coerceIn(0f, 1f),
             ((e.y - area.top) / area.height()).coerceIn(0f, 1f))
         invalidate()
@@ -100,7 +122,9 @@ fun Activity.place(page: Bitmap, item: Bitmap, size: Float, done: (PointF, Float
     fun resize(factor: Float) { view.size = (view.size * factor).coerceIn(0.05f, 0.95f); view.invalidate() }
     sheet(view, listOf(
         Triple(R.drawable.bar_close, barLabel("Batal", "Cancel")) { d: Dialog -> d.dismiss() },
-        Triple(R.drawable.bar_zoomout, barLabel("Kecil", "Smaller")) { _: Dialog -> resize(0.85f) },
-        Triple(R.drawable.bar_zoomin, barLabel("Besar", "Bigger")) { _: Dialog -> resize(1.18f) },
+        Triple(R.drawable.bar_zoomout, barLabel("Perkecil", "Zoom out")) { _: Dialog -> view.zoomBy(0.67f) },
+        Triple(R.drawable.bar_zoomin, barLabel("Perbesar", "Zoom in")) { _: Dialog -> view.zoomBy(1.5f) },
+        Triple(R.drawable.bar_minus, barLabel("Kecil", "Smaller")) { _: Dialog -> resize(0.85f) },
+        Triple(R.drawable.bar_plus, barLabel("Besar", "Bigger")) { _: Dialog -> resize(1.18f) },
         Triple(R.drawable.bar_check, barLabel("Tempel", "Place")) { d: Dialog -> view.point?.let { d.dismiss(); done(it, view.size) } }))
 }
