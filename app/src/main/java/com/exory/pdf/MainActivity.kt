@@ -74,7 +74,11 @@ class MainActivity : Activity() {
         button("Ke halaman") { ask("Nomor halaman") { s -> s.toIntOrNull()?.let { go(it - 1) } } }
         button("Zoom +") { setZoom(zoom * 1.25f) }
         button("Zoom -") { setZoom(zoom / 1.25f) }
-        button("Mode malam") { night = !night; refresh() }
+        button("Mode malam") {
+            night = !night
+            getSharedPreferences("atur", MODE_PRIVATE).edit().putBoolean("malam", night).apply()
+            refresh()
+        }
         button("Putar tampilan") { turn = (turn + 90) % 360; refresh() }
         button("Tandai") { mark() }
         button("Bookmark") { bookmarks() }
@@ -123,6 +127,7 @@ class MainActivity : Activity() {
         val top = LinearLayout(this).apply {
             addView(flat("←") { finish() })
             addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+            addView(flat("🌙") { actions["Mode malam"]!!() })
             addView(flat("🔍") { actions["Cari"]!!() })
             addView(flat("📤") { share() })
         }
@@ -312,8 +317,13 @@ class MainActivity : Activity() {
             .setView(ScrollView(this).apply { addView(grid) }).create()
         val cell = (resources.displayMetrics.widthPixels * 0.27f).toInt()
         for (item in items) grid.addView(
-            tile(icons[item] ?: "", item) { dialog.dismiss(); actions[item]?.invoke() },
+            tile(icons[item] ?: "", item) {
+                if (item != "Putar tampilan" && item != "Mode malam") dialog.dismiss()
+                actions[item]?.invoke()
+            },
             GridLayout.LayoutParams().apply { width = cell })
+        dialog.window?.setGravity(android.view.Gravity.BOTTOM)
+        dialog.window?.setDimAmount(0.15f)
         dialog.show()
     }
 
@@ -335,6 +345,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         // Simpan otomatis ke daftar file di beranda
+        if (renderer != null) getSharedPreferences("posisi", MODE_PRIVATE).edit().putInt(name, current()).apply()
         if (renderer != null && !busy) work.copyTo(File(library(), name), true)
         if (renderer != null) session().edit().putString("nama", name).putInt("halaman", current()).apply()
         super.onPause()
@@ -387,7 +398,8 @@ class MainActivity : Activity() {
             title?.let { name = it }
             if (uri.scheme != "file" || title?.startsWith("scan-") == true) name = freeName(name)
             else if (intent.getStringExtra("doc") == null) name = freeName(name)
-            show(0)
+            val s = getSharedPreferences("atur", MODE_PRIVATE)
+            show(if (s.getBoolean("lanjut", true)) getSharedPreferences("posisi", MODE_PRIVATE).getInt(name, 0) else 0)
         } catch (e: Exception) {
             if (e is SecurityException) unlock() else toast("Tidak bisa membuka, file mungkin rusak")
         }
@@ -434,12 +446,25 @@ class MainActivity : Activity() {
 
     // Jaga agar titik di antara kedua jari tetap di tempatnya setelah zoom
     private fun pinched(scroller: HorizontalScrollView, ratio: Float, x: Float, y: Float) {
-        val page = list.firstVisiblePosition
-        val top = list.getChildAt(0)?.top ?: 0
-        val left = scroller.scrollX
+        // Jangkar: titik di halaman yang berada tepat di antara kedua jari
+        val index = (0 until list.childCount).firstOrNull { list.getChildAt(it).bottom >= y } ?: 0
+        val child = list.getChildAt(index) ?: return
+        val page = list.firstVisiblePosition + index
+        val down = (y - child.top) / child.height
+        val across = (scroller.scrollX + x - child.left - (list.parent as View).left) / child.width
+        val oldHeight = child.height
+        val oldWidth = child.width
+        val before = zoom
         setZoom(zoom * ratio)
-        list.setSelectionFromTop(page, (y - (y - top) * ratio).toInt())
-        scroller.post { scroller.post { scroller.scrollTo(((left + x) * ratio - x).toInt(), 0) } }
+        val real = zoom / before
+        list.setSelectionFromTop(page, (y - down * oldHeight * real).toInt())
+        list.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                list.viewTreeObserver.removeOnPreDrawListener(this)
+                scroller.scrollTo((across * oldWidth * real - x).toInt(), 0)
+                return true
+            }
+        })
     }
 
     private fun prefs() = getSharedPreferences("bookmark", MODE_PRIVATE)

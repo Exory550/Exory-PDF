@@ -53,7 +53,7 @@ class HomeActivity : Activity() {
     private fun stars() = getSharedPreferences("bintang", MODE_PRIVATE)
 
     override fun onCreate(state: Bundle?) {
-        applyTheme()
+        shownDark = applyTheme()
         super.onCreate(state)
         list = ListView(this).apply { divider = null }
         val title = TextView(this).apply {
@@ -84,12 +84,20 @@ class HomeActivity : Activity() {
         list.setOnItemClickListener { _, _, i, _ -> open(files[i]) }
     }
 
-    override fun onResume() { super.onResume(); refresh() }
+    private var shownDark = false
+    override fun onResume() {
+        super.onResume()
+        if (shownDark != isDark()) recreate() else refresh()
+    }
 
     private fun refresh() {
         files = library().listFiles().orEmpty()
             .filter { it.name.contains(query, true) && (!pinnedOnly || stars().getBoolean(it.name, false)) }
-            .sortedWith(compareByDescending<File> { stars().getBoolean(it.name, false) }.thenByDescending { it.lastModified() })
+            .sortedWith(compareByDescending<File> { stars().getBoolean(it.name, false) }.then(when (settings().getInt("urut", 0)) {
+                1 -> compareBy<File> { it.name.lowercase() }
+                2 -> compareByDescending<File> { it.length() }
+                else -> compareByDescending<File> { it.lastModified() }
+            }))
         list.adapter = object : BaseAdapter() {
             override fun getCount() = files.size
             override fun getItem(i: Int) = files[i]
@@ -139,24 +147,36 @@ class HomeActivity : Activity() {
         refresh()
     }
 
+    private var overlay: View? = null
+    private fun closeDrawer() { overlay?.let { (it.parent as ViewGroup).removeView(it) }; overlay = null }
+    override fun onBackPressed() { if (overlay != null) closeDrawer() else super.onBackPressed() }
+
     private fun drawer() {
-        val menu = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 64, 0, 0) }
-        val dialog = Dialog(this, if (isDark()) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar)
+        closeDrawer()
+        val menu = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; isClickable = true
+            setBackgroundColor(if (isDark()) Color.rgb(30, 32, 40) else Color.WHITE)
+        }
+        menu.addView(TextView(this).apply {
+            text = "Exory PDF"; textSize = 24f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE); setBackgroundColor(Color.rgb(27, 36, 65)); setPadding(48, 96, 48, 48) })
         for ((label, action) in listOf<Pair<String, () -> Unit>>(
-            "📁  Semua file" to { pinnedOnly = false; query = ""; refresh() },
-            "📌  Disematkan" to { pinnedOnly = true; refresh() },
-            "🔍  Cari file" to { search() },
-            "🗑️  Tempat sampah" to { showTrash() },
-            "⚙️  Pengaturan" to { showSettings() },
-            "ℹ️  Tentang" to { about() }))
+            "📁   Semua file" to { pinnedOnly = false; query = ""; refresh() },
+            "📌   Disematkan" to { pinnedOnly = true; refresh() },
+            "🔍   Cari file" to { search() },
+            "🗑️   Tempat sampah" to { showTrash() },
+            "⚙️   Pengaturan" to { startActivity(Intent(this, SettingsActivity::class.java)) }))
             menu.addView(TextView(this).apply {
-                text = label; textSize = 18f; setTextColor(ink()); setPadding(48, 36, 48, 36)
-                setOnClickListener { dialog.dismiss(); action() }
+                text = label; textSize = 17f; setTextColor(ink()); setPadding(48, 36, 48, 36)
+                setOnClickListener { closeDrawer(); action() }
             })
-        dialog.setContentView(menu)
-        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.75f).toInt(), -1)
-        dialog.window?.setGravity(Gravity.START)
-        dialog.show()
+        overlay = FrameLayout(this).apply {
+            setBackgroundColor(0x99000000.toInt())
+            elevation = 40f
+            setOnClickListener { closeDrawer() }
+            addView(menu, (resources.displayMetrics.widthPixels * 0.78f).toInt(), -1)
+        }
+        findViewById<ViewGroup>(android.R.id.content).addView(overlay)
     }
 
     private fun search() {
@@ -180,31 +200,6 @@ class HomeActivity : Activity() {
                 .setNegativeButton("Batal", null).show()
         }
         dialog.show()
-    }
-
-    private fun showSettings() {
-        val s = settings()
-        val theme = listOf("Ikuti sistem", "Terang", "Gelap")
-        fun state(key: String) = if (s.getBoolean(key, false)) "aktif" else "mati"
-        val items = arrayOf("Tema: ${theme[s.getInt("tema", 0)]}", "Mode malam PDF: ${state("malam")}",
-            "Layar tetap menyala: ${state("nyala")}")
-        AlertDialog.Builder(this).setTitle("Pengaturan").setItems(items) { _, i ->
-            if (i == 0) AlertDialog.Builder(this).setTitle("Tema")
-                .setSingleChoiceItems(theme.toTypedArray(), s.getInt("tema", 0)) { d, n ->
-                    s.edit().putInt("tema", n).apply(); d.dismiss(); recreate() }.show()
-            else {
-                val key = if (i == 1) "malam" else "nyala"
-                s.edit().putBoolean(key, !s.getBoolean(key, false)).apply()
-                showSettings()
-            }
-        }.setPositiveButton("Tutup", null).show()
-    }
-
-    private fun about() {
-        val version = packageManager.getPackageInfo(packageName, 0).versionName
-        AlertDialog.Builder(this).setTitle("Exory PDF $version")
-            .setMessage("Pembaca dan editor PDF untuk Android oleh Exory550.\n\nPustaka: PdfBox-Android, Google ML Kit, AndroidX.")
-            .setPositiveButton("Tutup", null).show()
     }
 
     private fun rename(file: File) {
