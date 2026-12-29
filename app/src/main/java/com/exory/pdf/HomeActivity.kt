@@ -261,12 +261,18 @@ class HomeActivity : Activity() {
     private fun addMenu() {
         val bar = LinearLayout(this)
         var dialog: Dialog? = null
-        for ((label, action) in listOf<Pair<String, () -> Unit>>(
-            "📄\nImpor File" to { pick("application/pdf", 1) },
-            "🖼️\nImpor Gambar" to { pick("image/*", 2) },
-            "📷\nMemindai" to { startActivity(Intent(this, MainActivity::class.java).putExtra("scan", true)) }))
+        for ((label, image, action) in listOf<Triple<String, Int, () -> Unit>>(
+            Triple("Impor File", R.drawable.ic_file, { pick("application/pdf", 1) }),
+            Triple("Impor Gambar", R.drawable.ic_img, { pick("image/*", 2) }),
+            Triple("Memindai", R.drawable.ic_camera,
+                { startActivity(Intent(this, MainActivity::class.java).putExtra("scan", true)) })))
             bar.addView(TextView(this).apply {
-                text = label; textSize = 16f; gravity = Gravity.CENTER; setPadding(8, 48, 8, 48)
+                text = label; textSize = 14f; gravity = Gravity.CENTER; setTextColor(ink())
+                setPadding(8, 40, 8, 48); compoundDrawablePadding = 16
+                val icon = getDrawable(image)!!.mutate().apply { setTint(accent()) }
+                val size = (32 * resources.displayMetrics.density).toInt()
+                icon.setBounds(0, 0, size, size)
+                setCompoundDrawables(null, icon, null, null)
                 setOnClickListener { dialog?.dismiss(); action() }
             }, LinearLayout.LayoutParams(0, -2, 1f))
         dialog = sheet(bar, "Tambahkan Berkas")
