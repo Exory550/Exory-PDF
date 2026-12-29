@@ -3,7 +3,11 @@ package com.exory.pdf
 import java.util.Locale
 
 // Terjemahan: teks Indonesia sebagai kunci. Bahasa selain Indonesia memakai English
+// 0 = ikuti sistem, 1 = Indonesia, 2 = English
+var languageChoice = 0
+
 private val EN = mapOf(
+    "Bahasa" to "Language",
     "Anotasi" to "Annotate",
     "Bagikan" to "Share",
     "Bahasa jawaban" to "Answer language",
@@ -173,7 +177,11 @@ private val EN = mapOf(
     "%s: tidak ada" to "%s: none")
 
 fun tr(text: String, vararg args: Any?): String {
-    val indonesian = Locale.getDefault().language.let { it == "in" || it == "id" }
+    val indonesian = when (languageChoice) {
+        1 -> true
+        2 -> false
+        else -> Locale.getDefault().language.let { it == "in" || it == "id" }
+    }
     val result = if (indonesian) text else EN[text] ?: text
     return if (args.isEmpty()) result else result.format(*args)
 }

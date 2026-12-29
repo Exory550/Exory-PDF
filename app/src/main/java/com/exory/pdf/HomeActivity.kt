@@ -43,6 +43,7 @@ fun Activity.ink() =
     else if (isDark()) Color.rgb(225, 230, 245) else Color.rgb(27, 36, 65)
 
 fun Activity.applyTheme(): Boolean {
+    languageChoice = settings().getInt("bahasa", 0)
     val you = settings().getInt("tema", 0) == 4
     setTheme(if (you) { if (isDark()) android.R.style.Theme_DeviceDefault_NoActionBar else android.R.style.Theme_DeviceDefault_Light_NoActionBar }
         else if (isDark()) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar)
@@ -64,6 +65,7 @@ class HomeActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         shownDark = applyTheme()
+        shownLanguage = languageChoice
         super.onCreate(state)
         list = ListView(this).apply { divider = null }
         val title = TextView(this).apply {
@@ -95,9 +97,10 @@ class HomeActivity : Activity() {
     }
 
     private var shownDark = false
+    private var shownLanguage = 0
     override fun onResume() {
         super.onResume()
-        if (shownDark != isDark()) recreate() else { refresh(); MainActivity.saver.execute { runOnUiThread { refresh() } } }
+        if (shownDark != isDark() || shownLanguage != settings().getInt("bahasa", 0)) recreate() else { refresh(); MainActivity.saver.execute { runOnUiThread { refresh() } } }
     }
 
     private fun refresh() {

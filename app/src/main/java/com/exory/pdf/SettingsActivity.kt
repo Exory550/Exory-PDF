@@ -43,6 +43,7 @@ class SettingsActivity : Activity() {
         header(tr("Tampilan"))
         choice(tr("Tema"), "tema", listOf(tr("Ikuti sistem"), tr("Terang"), tr("Gelap"), tr("AMOLED hitam pekat"), "Material You (Android 12+)")) {
             if (it == 1) s.edit().putBoolean("malam", false).apply() }
+        choice(tr("Bahasa"), "bahasa", listOf(tr("Ikuti sistem"), "Indonesia", "English"))
         toggle(tr("Mode malam PDF"), tr("Warna halaman dibalik"), "malam")
         header(tr("Membaca"))
         toggle(tr("Lanjutkan membaca"), tr("Buka di halaman terakhir"), "lanjut", true)
