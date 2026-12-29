@@ -54,7 +54,11 @@ class MainActivity : Activity() {
     private var writer: ((java.io.OutputStream) -> Unit)? = null
 
     override fun onCreate(state: Bundle?) {
+        val dark = applyTheme()
         super.onCreate(state)
+        val settings = getSharedPreferences("atur", MODE_PRIVATE)
+        night = settings.getBoolean("malam", false)
+        if (settings.getBoolean("nyala", false)) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         PDFBoxResourceLoader.init(applicationContext)
         val bar = LinearLayout(this)
         fun button(label: String, needsDoc: Boolean = true, action: () -> Unit) {
@@ -73,7 +77,7 @@ class MainActivity : Activity() {
         button("Mode malam") { night = !night; refresh() }
         button("Putar tampilan") { turn = (turn + 90) % 360; refresh() }
         button("Tandai") { mark() }
-        button("Bookmark") { choose("Bookmark", marks()) }
+        button("Bookmark") { bookmarks() }
         button("Pena") { annotate(false) }
         button("Stabilo") { annotate(true) }
         button("Tanda tangan") { sign() }
@@ -208,7 +212,20 @@ class MainActivity : Activity() {
         val input = EditText(this).apply {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
         }
-        AlertDialog.Builder(this).setTitle(title).setView(input)
+        AlertDialog.Builder(this).setTitle(title).setView(LinearLayout(this).apply {
+            setPadding(40, 0, 24, 0)
+            addView(input, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(TextView(context).apply {
+                text = "👁️"; textSize = 24f; setPadding(20, 12, 20, 12)
+                var shown = false
+                setOnClickListener {
+                    shown = !shown
+                    input.transformationMethod = if (shown) null else android.text.method.PasswordTransformationMethod.getInstance()
+                    alpha = if (shown) 0.4f else 1f
+                    input.setSelection(input.length())
+                }
+            })
+        })
             .setPositiveButton("OK") { _, _ -> done(input.text.toString()) }
             .setNegativeButton("Batal", null).show()
     }
@@ -273,7 +290,7 @@ class MainActivity : Activity() {
         }
         textSize = 13f
         gravity = android.view.Gravity.CENTER
-        setTextColor(Color.rgb(27, 36, 65))
+        setTextColor(ink())
         setPadding(4, 20, 4, 20)
         val ripple = android.util.TypedValue()
         context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
@@ -433,6 +450,20 @@ class MainActivity : Activity() {
         toast("Halaman ${page + 1} ditandai")
     }
 
+    private fun bookmarks() {
+        val pages = marks()
+        if (pages.isEmpty()) return toast("Belum ada bookmark")
+        AlertDialog.Builder(this).setTitle("Bookmark")
+            .setItems(pages.map { "Halaman ${it + 1}" }.toTypedArray()) { _, i ->
+                AlertDialog.Builder(this).setTitle("Halaman ${pages[i] + 1}")
+                    .setPositiveButton("Buka") { _, _ -> go(pages[i]) }
+                    .setNegativeButton("Hapus") { _, _ ->
+                        prefs().edit().putStringSet(name, (pages - pages[i]).map { it.toString() }.toSet()).apply()
+                        bookmarks()
+                    }.show()
+            }.setNegativeButton("Tutup", null).show()
+    }
+
     private fun choose(title: String, pages: List<Int>) {
         if (pages.isEmpty()) return toast("$title: tidak ada")
         AlertDialog.Builder(this).setTitle(title)
@@ -494,7 +525,7 @@ class MainActivity : Activity() {
                 p.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
             }
         }
-        drawOn(bitmap, marker) { strokes -> edit { writeStrokes(it, index, strokes, marker) } }
+        drawOn(bitmap, marker) { strokes, colors -> edit { writeStrokes(it, index, strokes, colors, marker) } }
     }
 
     private fun tools() {

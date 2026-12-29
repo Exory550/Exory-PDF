@@ -29,17 +29,36 @@ fun Activity.freeName(name: String): String {
 fun Activity.sheet(view: View, title: String): Dialog = AlertDialog.Builder(this).setTitle(title)
     .setView(view).create().apply { window?.setGravity(Gravity.BOTTOM); show() }
 
+fun Activity.settings() = getSharedPreferences("atur", android.content.Context.MODE_PRIVATE)
+
+fun Activity.isDark() = when (settings().getInt("tema", 0)) {
+    1 -> false
+    2 -> true
+    else -> resources.configuration.uiMode and 0x30 == 0x20
+}
+
+fun Activity.ink() = if (isDark()) Color.rgb(225, 230, 245) else Color.rgb(27, 36, 65)
+
+fun Activity.applyTheme(): Boolean {
+    setTheme(if (isDark()) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar)
+    return isDark()
+}
+
 class HomeActivity : Activity() {
+    private var query = ""
+    private var pinnedOnly = false
+    private fun trash() = File(filesDir, "trash").apply { mkdirs() }
     private lateinit var list: ListView
     private var files = listOf<File>()
     private fun stars() = getSharedPreferences("bintang", MODE_PRIVATE)
 
     override fun onCreate(state: Bundle?) {
+        applyTheme()
         super.onCreate(state)
         list = ListView(this).apply { divider = null }
         val title = TextView(this).apply {
             text = "Exory PDF"; textSize = 24f; typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.rgb(27, 36, 65)); setPadding(40, 40, 40, 24)
+            setTextColor(ink()); setPadding(24, 40, 40, 24)
         }
         val add = Button(this).apply {
             text = "+"; textSize = 30f; setTextColor(Color.WHITE)
@@ -48,7 +67,16 @@ class HomeActivity : Activity() {
             setOnClickListener { addMenu() }
         }
         val size = (64 * resources.displayMetrics.density).toInt()
-        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(title); addView(list) }
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL
+            addView(LinearLayout(context).apply {
+                gravity = Gravity.CENTER_VERTICAL
+                addView(TextView(context).apply {
+                    text = "☰"; textSize = 28f; setTextColor(ink()); setPadding(40, 16, 16, 16)
+                    setOnClickListener { drawer() }
+                })
+                addView(title)
+            })
+            addView(list) }
         setContentView(FrameLayout(this).apply {
             addView(body)
             addView(add, FrameLayout.LayoutParams(size, size, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, 48, 64) })
@@ -60,6 +88,7 @@ class HomeActivity : Activity() {
 
     private fun refresh() {
         files = library().listFiles().orEmpty()
+            .filter { it.name.contains(query, true) && (!pinnedOnly || stars().getBoolean(it.name, false)) }
             .sortedWith(compareByDescending<File> { stars().getBoolean(it.name, false) }.thenByDescending { it.lastModified() })
         list.adapter = object : BaseAdapter() {
             override fun getCount() = files.size
@@ -98,8 +127,84 @@ class HomeActivity : Activity() {
             if (i == 0) { stars().edit().putBoolean(file.name, !stars().getBoolean(file.name, false)).apply(); refresh() }
             else if (i == 1) rename(file)
             else AlertDialog.Builder(this).setTitle("Hapus ${file.name}?")
-                .setPositiveButton("Hapus") { _, _ -> file.delete(); refresh() }.setNegativeButton("Batal", null).show()
+                .setMessage("File dipindahkan ke Tempat Sampah").setPositiveButton("Hapus") { _, _ -> moveToTrash(file) }.setNegativeButton("Batal", null).show()
         }.show()
+    }
+
+    private fun moveToTrash(file: File) {
+        var target = File(trash(), file.name)
+        var n = 2
+        while (target.exists()) target = File(trash(), "${file.nameWithoutExtension} [${n++}].pdf")
+        file.renameTo(target)
+        refresh()
+    }
+
+    private fun drawer() {
+        val menu = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 64, 0, 0) }
+        val dialog = Dialog(this, if (isDark()) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar)
+        for ((label, action) in listOf<Pair<String, () -> Unit>>(
+            "📁  Semua file" to { pinnedOnly = false; query = ""; refresh() },
+            "📌  Disematkan" to { pinnedOnly = true; refresh() },
+            "🔍  Cari file" to { search() },
+            "🗑️  Tempat sampah" to { showTrash() },
+            "⚙️  Pengaturan" to { showSettings() },
+            "ℹ️  Tentang" to { about() }))
+            menu.addView(TextView(this).apply {
+                text = label; textSize = 18f; setTextColor(ink()); setPadding(48, 36, 48, 36)
+                setOnClickListener { dialog.dismiss(); action() }
+            })
+        dialog.setContentView(menu)
+        dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.75f).toInt(), -1)
+        dialog.window?.setGravity(Gravity.START)
+        dialog.show()
+    }
+
+    private fun search() {
+        val input = EditText(this).apply { setText(query) }
+        AlertDialog.Builder(this).setTitle("Cari file").setView(input)
+            .setPositiveButton("Cari") { _, _ -> query = input.text.toString().trim(); refresh() }.show()
+    }
+
+    private fun showTrash() {
+        val items = trash().listFiles().orEmpty()
+        val dialog = AlertDialog.Builder(this).setTitle(if (items.isEmpty()) "Tempat sampah kosong" else "Tempat sampah")
+            .setItems(items.map { it.name }.toTypedArray()) { _, i ->
+                AlertDialog.Builder(this).setTitle(items[i].name)
+                    .setPositiveButton("Pulihkan") { _, _ ->
+                        items[i].renameTo(File(library(), freeName(items[i].name))); refresh() }
+                    .setNegativeButton("Hapus permanen") { _, _ -> items[i].delete(); showTrash() }.show()
+            }.setPositiveButton("Tutup", null)
+        if (items.isNotEmpty()) dialog.setNegativeButton("Kosongkan") { _, _ ->
+            AlertDialog.Builder(this).setTitle("Hapus permanen ${items.size} file?")
+                .setPositiveButton("Hapus") { _, _ -> items.forEach { it.delete() } }
+                .setNegativeButton("Batal", null).show()
+        }
+        dialog.show()
+    }
+
+    private fun showSettings() {
+        val s = settings()
+        val theme = listOf("Ikuti sistem", "Terang", "Gelap")
+        fun state(key: String) = if (s.getBoolean(key, false)) "aktif" else "mati"
+        val items = arrayOf("Tema: ${theme[s.getInt("tema", 0)]}", "Mode malam PDF: ${state("malam")}",
+            "Layar tetap menyala: ${state("nyala")}")
+        AlertDialog.Builder(this).setTitle("Pengaturan").setItems(items) { _, i ->
+            if (i == 0) AlertDialog.Builder(this).setTitle("Tema")
+                .setSingleChoiceItems(theme.toTypedArray(), s.getInt("tema", 0)) { d, n ->
+                    s.edit().putInt("tema", n).apply(); d.dismiss(); recreate() }.show()
+            else {
+                val key = if (i == 1) "malam" else "nyala"
+                s.edit().putBoolean(key, !s.getBoolean(key, false)).apply()
+                showSettings()
+            }
+        }.setPositiveButton("Tutup", null).show()
+    }
+
+    private fun about() {
+        val version = packageManager.getPackageInfo(packageName, 0).versionName
+        AlertDialog.Builder(this).setTitle("Exory PDF $version")
+            .setMessage("Pembaca dan editor PDF untuk Android oleh Exory550.\n\nPustaka: PdfBox-Android, Google ML Kit, AndroidX.")
+            .setPositiveButton("Tutup", null).show()
     }
 
     private fun rename(file: File) {

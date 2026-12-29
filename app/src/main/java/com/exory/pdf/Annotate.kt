@@ -19,6 +19,8 @@ private const val MARKER = 0.03f
 private class DrawView(context: Context, val page: Bitmap, val marker: Boolean) : View(context) {
     val strokes = mutableListOf<MutableList<PointF>>()
     private val area = RectF()
+    val colors = mutableListOf<Int>()
+    var ink = if (marker) Color.rgb(255, 220, 0) else Color.rgb(200, 30, 30)
     var zoom = 1f
         private set
     private var panX = 0f
@@ -52,7 +54,9 @@ private class DrawView(context: Context, val page: Bitmap, val marker: Boolean) 
         area.set((width - w) / 2 + panX, (height - h) / 2 + panY, (width + w) / 2 + panX, (height + h) / 2 + panY)
         canvas.drawBitmap(page, null, area, null)
         paint.strokeWidth = area.width() * if (marker) MARKER else PEN
-        for (s in strokes) {
+        strokes.forEachIndexed { n, s ->
+            paint.color = colors[n]
+            if (marker) paint.alpha = 100
             val path = Path()
             s.forEachIndexed { i, p ->
                 val x = area.left + p.x * area.width()
@@ -69,7 +73,7 @@ private class DrawView(context: Context, val page: Bitmap, val marker: Boolean) 
         if (e.pointerCount >= 2) {
             val x = (e.getX(0) + e.getX(1)) / 2
             val y = (e.getY(0) + e.getY(1)) / 2
-            if (!moving) { strokes.removeLastOrNull(); moving = true }
+            if (!moving) { strokes.removeLastOrNull(); colors.removeLastOrNull(); moving = true }
             else if (e.actionMasked == MotionEvent.ACTION_MOVE) { panX += x - lastX; panY += y - lastY }
             lastX = x
             lastY = y
@@ -79,14 +83,14 @@ private class DrawView(context: Context, val page: Bitmap, val marker: Boolean) 
         val point = PointF(
             ((e.x - area.left) / area.width()).coerceIn(0f, 1f),
             ((e.y - area.top) / area.height()).coerceIn(0f, 1f))
-        if (e.actionMasked == MotionEvent.ACTION_DOWN) strokes.add(mutableListOf(point))
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) { strokes.add(mutableListOf(point)); colors.add(ink) }
         else if (e.actionMasked == MotionEvent.ACTION_MOVE) strokes.lastOrNull()?.add(point)
         invalidate()
         return true
     }
 }
 
-fun Activity.drawOn(page: Bitmap, marker: Boolean, done: (List<List<PointF>>) -> Unit) {
+fun Activity.drawOn(page: Bitmap, marker: Boolean, done: (List<List<PointF>>, List<Int>) -> Unit) {
     val dialog = Dialog(this, android.R.style.Theme_Material_Light_NoActionBar)
     val view = DrawView(this, page, marker)
     val bar = LinearLayout(this)
@@ -97,17 +101,27 @@ fun Activity.drawOn(page: Bitmap, marker: Boolean, done: (List<List<PointF>>) ->
     button("Batal") { dialog.dismiss() }
     button("🔍−") { view.zoomBy(0.67f) }
     button("🔍+") { view.zoomBy(1.5f) }
-    button("Urungkan") { view.strokes.removeLastOrNull(); view.invalidate() }
-    button("Terapkan") { dialog.dismiss(); if (view.strokes.isNotEmpty()) done(view.strokes) }
+    button("↶") { view.strokes.removeLastOrNull(); view.colors.removeLastOrNull(); view.invalidate() }
+    button("✔") { dialog.dismiss(); if (view.strokes.isNotEmpty()) done(view.strokes, view.colors) }
+    val palette = LinearLayout(this)
+    val choices = if (marker) listOf("🟡" to Color.rgb(255, 220, 0), "🟢" to Color.rgb(60, 220, 90),
+        "🔵" to Color.rgb(60, 170, 255), "🟣" to Color.rgb(190, 110, 255), "🟠" to Color.rgb(255, 140, 0))
+    else listOf("🔴" to Color.rgb(200, 30, 30), "⚫" to Color.BLACK, "🔵" to Color.rgb(20, 70, 200),
+        "🟢" to Color.rgb(20, 140, 60), "🟣" to Color.rgb(130, 40, 170))
+    for ((dot, color) in choices) palette.addView(Button(this).apply {
+        text = dot; textSize = 22f
+        setOnClickListener { view.ink = color }
+    }, LinearLayout.LayoutParams(0, -2, 1f))
     dialog.setContentView(LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         addView(bar)
         addView(view, LinearLayout.LayoutParams(-1, 0, 1f))
+        addView(palette)
     })
     dialog.show()
 }
 
-fun writeStrokes(doc: PDDocument, index: Int, strokes: List<List<PointF>>, marker: Boolean) {
+fun writeStrokes(doc: PDDocument, index: Int, strokes: List<List<PointF>>, colors: List<Int>, marker: Boolean) {
     val page = doc.getPage(index)
     val box = page.cropBox
     val turn = (page.rotation % 360 + 360) % 360
@@ -125,13 +139,14 @@ fun writeStrokes(doc: PDDocument, index: Int, strokes: List<List<PointF>>, marke
             val state = PDExtendedGraphicsState()
             state.setStrokingAlphaConstant(0.4f)
             out.setGraphicsStateParameters(state)
-            out.setStrokingColor(255, 220, 0)
-        } else out.setStrokingColor(200, 30, 30)
+        }
         val shownWidth = if (turn % 180 == 0) box.width else box.height
         out.setLineWidth(shownWidth * if (marker) MARKER else PEN)
         out.setLineCapStyle(1)
         out.setLineJoinStyle(1)
-        for (s in strokes) {
+        strokes.forEachIndexed { n, s ->
+            val c = colors[n]
+            out.setStrokingColor(Color.red(c), Color.green(c), Color.blue(c))
             val (x, y) = map(s.first())
             out.moveTo(x, y)
             s.forEach { val (a, b) = map(it); out.lineTo(a, b) }
