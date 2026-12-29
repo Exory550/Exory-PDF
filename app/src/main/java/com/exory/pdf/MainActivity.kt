@@ -327,10 +327,31 @@ class MainActivity : Activity() {
     }
 
     // Item berawalan # menjadi judul kelompok
+    // Menu yang sedang dipakai, supaya bisa kembali ke sana
+    private val menus = mutableListOf<Pair<String, List<String>>>()
+    private var menuShowing = false
+
+    private fun resumeMenu() {
+        window.decorView.postDelayed({
+            if (!menuShowing && !busy && !isFinishing && hasWindowFocus())
+                menus.lastOrNull()?.let { panel(it.first, it.second) }
+        }, 250)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) resumeMenu()
+    }
+
     private fun panel(title: String, items: List<String>) {
+        if (menus.lastOrNull()?.first != title) menus.add(title to items)
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 8, 24, 16) }
         val dialog = AlertDialog.Builder(this).setTitle(tr(title))
-            .setView(ScrollView(this).apply { addView(box) }).create()
+            .setView(ScrollView(this).apply { addView(box) })
+            .setNegativeButton(if (menus.size > 1) barLabel("Kembali", "Back") else tr("Tutup")) { _, _ -> menus.removeLastOrNull() }
+            .create()
+        dialog.setOnCancelListener { menus.removeLastOrNull() }
+        dialog.setOnDismissListener { menuShowing = false; resumeMenu() }
         var row: LinearLayout? = null
         for (item in items) {
             if (item.startsWith("#")) {
@@ -342,12 +363,19 @@ class MainActivity : Activity() {
             if (row == null || row.childCount == 3)
                 row = LinearLayout(this).also { it.weightSum = 3f; box.addView(it) }
             row!!.addView(tile("", item) {
-                if (item != "Putar tampilan" && item != "Mode malam") dialog.dismiss()
+                if (item != "Putar tampilan" && item != "Mode malam") {
+                    // Jangan buka ulang sebelum aksinya sempat berjalan
+                    dialog.setOnDismissListener(null)
+                    menuShowing = false
+                    dialog.dismiss()
+                }
                 actions[item]?.invoke()
+                resumeMenu()
             }, LinearLayout.LayoutParams(0, -2, 1f))
         }
         dialog.window?.setGravity(android.view.Gravity.BOTTOM)
         dialog.window?.setDimAmount(0.15f)
+        menuShowing = true
         dialog.show()
     }
 
@@ -543,7 +571,7 @@ class MainActivity : Activity() {
         status.text = tr("Memproses...")
         thread {
             try { job() } catch (e: Exception) { runOnUiThread { toast(tr("Gagal: %s", e.message)) } }
-            runOnUiThread { busy = false; status.text = name; autosave() }
+            runOnUiThread { busy = false; status.text = name; autosave(); resumeMenu() }
         }
     }
 
