@@ -227,6 +227,13 @@ class HomeActivity : Activity() {
         dialog.show()
     }
 
+    private fun about() {
+        val version = packageManager.getPackageInfo(packageName, 0).versionName
+        AlertDialog.Builder(this).setTitle("Exory PDF $version")
+            .setMessage("Pembaca dan editor PDF untuk Android oleh Exory550.\n\nPustaka: PdfBox-Android, Google ML Kit, AndroidX.")
+            .setPositiveButton("Tutup", null).show()
+    }
+
     private fun rename(file: File) {
         val input = EditText(this).apply { setText(file.nameWithoutExtension) }
         AlertDialog.Builder(this).setTitle("Ganti nama").setView(input)

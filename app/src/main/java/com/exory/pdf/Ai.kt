@@ -21,8 +21,8 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-private val PROVIDERS = listOf("Gemini", "DeepSeek", "Offline")
-private val MODELS = listOf("gemini-3.8-flash", "deepseek-flash")
+private val PROVIDERS = listOf("Gemini", "DeepSeek", "Offline", "Kustom")
+private val MODELS = listOf("gemini-3.6-flash", "deepseek-flash", "", "")
 private val LANGUAGES = listOf("Ikuti bahasa PDF", "Indonesia", "English")
 
 // API key dienkripsi dengan kunci yang tidak bisa keluar dari Android Keystore
@@ -64,10 +64,16 @@ class AiSettingsActivity : Activity() {
             adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, options)
             setSelection(s.getInt(key, 0)); page.addView(this)
         }
+        label("Gunakan API key milik Anda sendiri. Biaya token ditagih penyedia ke akun Anda.")
         label("API Key Gemini"); val gemini = field(unseal(s.getString("kunci0", "")!!), true)
         label("Model Gemini"); val geminiModel = field(s.getString("model0", MODELS[0])!!)
         label("API Key DeepSeek"); val deep = field(unseal(s.getString("kunci1", "")!!), true)
         label("Model DeepSeek"); val deepModel = field(s.getString("model1", MODELS[1])!!)
+        label("Kustom (kompatibel OpenAI): Base URL, harus https")
+        val customUrl = field(s.getString("url3", "")!!)
+        label("Model Kustom"); val customModel = field(s.getString("model3", "")!!)
+        label("API Key Kustom (kosongkan jika server tidak memintanya)")
+        val customKey = field(unseal(s.getString("kunci3", "")!!), true)
         label("Mode default"); val provider = pick(PROVIDERS, "ai")
         label("Bahasa jawaban"); val language = pick(LANGUAGES, "aiBahasa")
         page.addView(Button(this).apply {
@@ -77,6 +83,9 @@ class AiSettingsActivity : Activity() {
                     .putString("kunci1", seal(deep.text.toString().trim()))
                     .putString("model0", geminiModel.text.toString().trim())
                     .putString("model1", deepModel.text.toString().trim())
+                    .putString("url3", customUrl.text.toString().trim())
+                    .putString("model3", customModel.text.toString().trim())
+                    .putString("kunci3", seal(customKey.text.toString().trim()))
                     .putInt("ai", provider.selectedItemPosition)
                     .putInt("aiBahasa", language.selectedItemPosition).apply()
                 finish()
@@ -90,7 +99,10 @@ class AiActivity : Activity() {
     private var document = ""
     private var provider = 0
     private val history = mutableListOf<Pair<Boolean, String>>() // true = pengguna
-    private var allowed = -1
+    private var allowed = ""
+    private var update: () -> Unit = {}
+
+    override fun onResume() { super.onResume(); update() }
 
     override fun onCreate(state: Bundle?) {
         applyTheme()
@@ -106,15 +118,33 @@ class AiActivity : Activity() {
         mode.setOnClickListener {
             AlertDialog.Builder(this).setTitle("Mode AI")
                 .setSingleChoiceItems(PROVIDERS.toTypedArray(), provider) { d, i ->
-                    provider = i; mode.text = PROVIDERS[i] + " ▾"; d.dismiss() }.show()
+                    provider = i; mode.text = PROVIDERS[i] + " ▾"; d.dismiss(); update() }.show()
         }
         val send = Button(this).apply { text = "Kirim"; isEnabled = false }
+        val notice = TextView(this).apply { setPadding(32, 16, 32, 16); setTextColor(0xFFC82828.toInt()) }
+        var waiting = false
+        // Aktif hanya jika ada key milik pengguna untuk penyedia yang dipilih
+        update = {
+            val problem = when {
+                provider == 2 -> "Mode offline belum tersedia. Pilih penyedia lain."
+                provider == 3 -> if (settings().getString("url3", "")!!.startsWith("https://") &&
+                    settings().getString("model3", "")!!.isNotEmpty()) ""
+                    else "Isi Base URL (https) dan model Kustom di Pengaturan AI dulu."
+                unseal(settings().getString("kunci$provider", "")!!).isEmpty() ->
+                    "Masukkan API key DeepSeek/Gemini di Pengaturan AI dulu."
+                else -> ""
+            }
+            notice.text = problem
+            notice.visibility = if (problem.isEmpty()) android.view.View.GONE else android.view.View.VISIBLE
+            input.isEnabled = problem.isEmpty()
+            send.isEnabled = problem.isEmpty() && document.isNotBlank() && !waiting
+        }
         fun render(extra: String = "") {
             chat.text = history.joinToString("\n\n") { (user, t) -> (if (user) "Anda: " else "AI: ") + t } + extra
             scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
         }
         fun ask(question: String) {
-            history.add(true to question); input.setText(""); send.isEnabled = false
+            history.add(true to question); input.setText(""); waiting = true; update()
             render("\n\nAI sedang menjawab...")
             val chosen = provider
             kotlin.concurrent.thread {
@@ -122,20 +152,20 @@ class AiActivity : Activity() {
                 runOnUiThread {
                     if (answer.startsWith("Gagal:")) { history.removeAt(history.lastIndex); input.setText(question); render("\n\n$answer") }
                     else { history.add(false to answer); render() }
-                    send.isEnabled = true
+                    waiting = false
+                    update()
                 }
             }
         }
         send.setOnClickListener {
             val question = input.text.toString().trim()
             if (question.isEmpty()) return@setOnClickListener
-            if (provider == 2) return@setOnClickListener render("\n\nMode offline belum tersedia. Tanya AI butuh koneksi internet.")
-            if (settings().getString("kunci$provider", "").let { unseal(it!!) }.isEmpty())
-                return@setOnClickListener startActivity(Intent(this, AiSettingsActivity::class.java))
-            if (allowed == provider) ask(question)
-            else AlertDialog.Builder(this).setTitle("Kirim dokumen ke ${PROVIDERS[provider]}?")
-                .setMessage("Teks PDF dan pertanyaan Anda dikirim ke server mereka. Jangan lanjutkan untuk dokumen rahasia.")
-                .setPositiveButton("Kirim") { _, _ -> allowed = provider; ask(question) }
+            val target = if (provider == 3) android.net.Uri.parse(settings().getString("url3", "")).host ?: "server kustom"
+                else PROVIDERS[provider]
+            if (allowed == target) ask(question)
+            else AlertDialog.Builder(this).setTitle("Kirim dokumen ke $target?")
+                .setMessage("Teks PDF dan pertanyaan Anda dikirim ke server tersebut. Jangan lanjutkan untuk dokumen rahasia atau server yang tidak Anda percaya.")
+                .setPositiveButton("Kirim") { _, _ -> allowed = target; ask(question) }
                 .setNegativeButton("Batal", null).show()
         }
         setContentView(LinearLayout(this).apply {
@@ -149,6 +179,7 @@ class AiActivity : Activity() {
                     setOnClickListener { startActivity(Intent(context, AiSettingsActivity::class.java)) } })
             })
             addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(notice)
             addView(LinearLayout(context).apply {
                 addView(input, LinearLayout.LayoutParams(0, -2, 1f)); addView(send) })
         })
@@ -161,7 +192,7 @@ class AiActivity : Activity() {
                     text.length > 100_000 -> "${file.name} siap. Dokumen panjang, hanya bagian awal yang dibaca."
                     else -> "${file.name} siap."
                 }
-                send.isEnabled = text.isNotBlank()
+                update()
             }
         }
     }
@@ -184,18 +215,20 @@ class AiActivity : Activity() {
                 history.map { (user, t) -> message(if (user) "user" else "assistant", t) }))
         }
         val url = if (chosen == 0) "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
-            else "https://api.deepseek.com/chat/completions"
+            else if (chosen == 1) "https://api.deepseek.com/chat/completions"
+            else s.getString("url3", "")!!.trimEnd('/') + "/chat/completions"
         val c = URL(url).openConnection() as HttpURLConnection
         try {
+            c.instanceFollowRedirects = false
             c.requestMethod = "POST"; c.doOutput = true; c.connectTimeout = 20000; c.readTimeout = 120000
             c.setRequestProperty("Content-Type", "application/json")
             if (chosen == 0) c.setRequestProperty("x-goog-api-key", key)
-            else c.setRequestProperty("Authorization", "Bearer $key")
+            else if (key.isNotEmpty()) c.setRequestProperty("Authorization", "Bearer $key")
             c.outputStream.use { it.write(body.toString().toByteArray()) }
             if (c.responseCode !in 200..299)
                 return "Gagal: kode ${c.responseCode}. Periksa API key, nama model, atau kuota."
             val json = JSONObject(c.inputStream.bufferedReader().readText())
-            if (chosen == 1) return json.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
+            if (chosen != 0) return json.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
             val out = json.getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts")
             return (0 until out.length()).joinToString("") { out.getJSONObject(it).optString("text") }
         } finally {
