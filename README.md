@@ -13,3 +13,6 @@ GitHub Actions menghasilkan APK rilis **tanpa tanda tangan**. Tanda tangani send
 
 ## Pustaka
 PdfBox-Android dan AndroidX (Apache 2.0), Google ML Kit (bukan open source).
+
+## Lisensi
+Apache-2.0. Lihat file LICENSE.
