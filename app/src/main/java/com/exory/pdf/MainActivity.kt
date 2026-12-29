@@ -2,6 +2,10 @@ package com.exory.pdf
 
 import android.app.Activity
 import android.app.AlertDialog
+import com.tom_roush.pdfbox.pdmodel.PDPage
+import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
+import com.tom_roush.pdfbox.pdmodel.common.PDRectangle
+import com.tom_roush.pdfbox.pdmodel.graphics.image.JPEGFactory
 import android.content.Intent
 import android.graphics.*
 import android.graphics.pdf.PdfRenderer
@@ -71,16 +75,43 @@ class MainActivity : Activity() {
         button("Gabung") { pick(MERGE, Intent.ACTION_OPEN_DOCUMENT) }
         button("Simpan") { pick(SAVE, Intent.ACTION_CREATE_DOCUMENT) }
 
-        val menus = listOf(
-            Triple("📁", "File", listOf("Buka", "Scan", "Gabung", "Simpan")),
-            Triple("👁️", "Tampilan", listOf("Cari", "Ke halaman", "Zoom +", "Zoom -",
-                "Mode malam", "Putar tampilan", "Tandai", "Bookmark")),
-            Triple("✏️", "Edit", listOf("Pena", "Stabilo", "Tanda tangan", "Teks",
-                "Putar halaman", "Hapus halaman")),
-            Triple("🧰", "Alat", emptyList()))
-        for ((icon, title, items) in menus) bar.addView(tile(icon, title) {
-            if (items.isEmpty()) actions[title]?.invoke() else panel(title, items)
-        }, LinearLayout.LayoutParams(0, -2, 1f))
+        for ((icon, title, action) in listOf<Triple<String, String, () -> Unit>>(
+            Triple("📑", "Garis besar", { actions["Garis besar"]!!() }),
+            Triple("📝", "Anotasi", { panel("Anotasi", listOf("Pena", "Stabilo", "Teks", "Tandai", "Mode malam")) }),
+            Triple("✍️", "Tanda tangani", { actions["Tanda tangan"]!!() }),
+            Triple("⋮", "Lebih lanjut", { panel("Lebih lanjut", listOf("Halaman", "Ekstraksi Halaman",
+                "Susun Ulang", "Konversi", "Tanda Air", "Kompres File", "Bintang")) })))
+            bar.addView(tile(icon, title, action), LinearLayout.LayoutParams(0, -2, 1f))
+        button("Garis besar") { outline() }
+        button("Halaman") { panel("Halaman", listOf("Ke halaman", "Bookmark", "Putar halaman",
+            "Hapus halaman", "Gabung", "Nomor halaman", "Putar tampilan")) }
+        button("Ekstraksi Halaman") { ask("Rentang, contoh 2-5") { extract(it) } }
+        button("Susun Ulang") { ask("Pindahkan halaman, contoh 3-1") { move(it) } }
+        button("Konversi") { panel("Konversi", listOf("Simpan PDF", "Ke PNG", "Ke TXT", "OCR halaman", "OCR semua")) }
+        button("Simpan PDF") { pick(SAVE, Intent.ACTION_CREATE_DOCUMENT) }
+        button("Ke PNG") { exportImage() }
+        button("Ke TXT") { export("txt", "text/plain") { out ->
+            PDDocument.load(work).use { out.write(PDFTextStripper().getText(it).toByteArray()) } } }
+        button("OCR halaman") { current().let { ocr(it..it) } }
+        button("OCR semua") { ocr(null) }
+        button("Nomor halaman") { edit { numberPages(it) } }
+        button("Tanda Air") { ask("Teks watermark") { t -> if (t.isNotEmpty()) edit { watermark(it, t) } } }
+        button("Kompres File") { compress() }
+        button("Bintang") {
+            getSharedPreferences("bintang", MODE_PRIVATE).edit().putBoolean(name, true).apply(); toast("Ditandai bintang") }
+
+        fun flat(label: String, action: () -> Unit) = Button(this).apply {
+            text = label; isAllCaps = false; setBackgroundColor(Color.TRANSPARENT); setOnClickListener { action() } }
+        val top = LinearLayout(this).apply {
+            addView(flat("←") { finish() })
+            addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+            addView(flat("🔍") { actions["Cari"]!!() })
+            addView(flat("📤") { share() })
+        }
+        val tabs = LinearLayout(this).apply {
+            addView(flat("PDF") {}, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(flat("📖 Mode Baca") { readingMode() }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
 
         status = TextView(this).apply { text = "Tekan Buka untuk memilih PDF"; setPadding(24, 12, 24, 12) }
         list = ListView(this).apply { dividerHeight = 16 }
@@ -89,6 +120,8 @@ class MainActivity : Activity() {
         holder.addView(list, resources.displayMetrics.widthPixels, -1)
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            addView(top)
+            addView(tabs)
             val scroller = HorizontalScrollView(context).apply { isFillViewport = true; addView(holder) }
             val pinch = PinchLayout(context, { zoom }) { ratio, x, y ->
                 if (renderer != null) pinched(scroller, ratio, x, y)
@@ -100,9 +133,70 @@ class MainActivity : Activity() {
             addView(status)
             addView(bar)
         })
-        val incoming = intent.data
-        if (incoming != null) open(incoming) else restore()
-        toast("Exory PDF " + packageManager.getPackageInfo(packageName, 0).versionName)
+        val doc = intent.getStringExtra("doc")
+        if (doc != null) open(Uri.fromFile(File(doc)), File(doc).name)
+        else if (intent.getBooleanExtra("scan", false)) { if (state == null) scan() }
+        else intent.data?.let { open(it) }
+    }
+
+    private fun outline() {
+        if (renderer == null) return
+        val items = PDDocument.load(work).use { d ->
+            d.documentCatalog.documentOutline?.children()?.mapNotNull { item ->
+                item.findDestinationPage(d)?.let { item.title to d.pages.indexOf(it) } }.orEmpty()
+        }
+        if (items.isEmpty()) return choose("Tanpa garis besar. Bookmark", marks())
+        AlertDialog.Builder(this).setTitle("Garis besar")
+            .setItems(items.map { it.first }.toTypedArray()) { _, i -> go(items[i].second) }.show()
+    }
+
+    private fun readingMode() {
+        if (renderer == null || busy) return
+        background {
+            val text = PDDocument.load(work).use { PDFTextStripper().getText(it) }
+            runOnUiThread { showText(text) }
+        }
+    }
+
+    private fun move(input: String) {
+        val p = input.split("-").mapNotNull { it.trim().toIntOrNull() }
+        val count = renderer!!.pageCount
+        if (p.size != 2 || p.any { it < 1 || it > count } || p[0] == p[1]) return toast("Isian tidak valid")
+        edit { d ->
+            val page = d.getPage(p[0] - 1)
+            d.removePage(page)
+            if (p[1] - 1 >= d.numberOfPages) d.addPage(page) else d.pages.insertBefore(page, d.getPage(p[1] - 1))
+        }
+    }
+
+    // Halaman dijadikan gambar JPEG: ukuran bisa turun, tetapi teks tidak bisa dicari lagi
+    private fun compress() {
+        export("kecil.pdf", "application/pdf") { out ->
+            PdfRenderer(ParcelFileDescriptor.open(work, ParcelFileDescriptor.MODE_READ_ONLY)).use { source ->
+                PDDocument().use { target ->
+                    for (i in 0 until source.pageCount) source.openPage(i).use { p ->
+                        val bitmap = Bitmap.createBitmap(p.width * 3 / 2, p.height * 3 / 2, Bitmap.Config.ARGB_8888)
+                        bitmap.eraseColor(Color.WHITE)
+                        p.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                        val page = PDPage(PDRectangle(p.width.toFloat(), p.height.toFloat()))
+                        target.addPage(page)
+                        val image = JPEGFactory.createFromImage(target, bitmap, 0.6f)
+                        PDPageContentStream(target, page).use { it.drawImage(image, 0f, 0f, p.width.toFloat(), p.height.toFloat()) }
+                        bitmap.recycle()
+                    }
+                    target.save(out)
+                }
+            }
+        }
+    }
+
+    private fun share() {
+        if (renderer == null) return
+        val copy = File(File(cacheDir, "share").apply { mkdirs() }, name)
+        work.copyTo(copy, true)
+        val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.files", copy)
+        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/pdf")
+            .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Bagikan"))
     }
 
     private fun tile(icon: String, label: String, action: () -> Unit) = TextView(this).apply {
@@ -124,7 +218,10 @@ class MainActivity : Activity() {
             "Cari" to "🔍", "Ke halaman" to "🔢", "Zoom +" to "➕", "Zoom -" to "➖",
             "Mode malam" to "🌙", "Putar tampilan" to "🔄", "Tandai" to "📌", "Bookmark" to "🔖",
             "Pena" to "🖊️", "Stabilo" to "🖍️", "Tanda tangan" to "✍️", "Teks" to "🔤",
-            "Putar halaman" to "↩️", "Hapus halaman" to "🗑️")
+            "Putar halaman" to "↩️", "Hapus halaman" to "🗑️", "Halaman" to "▦", "Ekstraksi Halaman" to "📤",
+            "Susun Ulang" to "↕️", "Konversi" to "🔁", "Tanda Air" to "💧", "Kompres File" to "🗜️", "Bintang" to "⭐",
+            "Simpan PDF" to "💾", "Ke PNG" to "🖼️", "Ke TXT" to "📃", "OCR halaman" to "🔎", "OCR semua" to "📚",
+            "Nomor halaman" to "#️⃣")
         val grid = GridLayout(this).apply { columnCount = 3; setPadding(16, 16, 16, 16) }
         val dialog = AlertDialog.Builder(this).setTitle(title)
             .setView(ScrollView(this).apply { addView(grid) }).create()
@@ -152,6 +249,8 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        // Simpan otomatis ke daftar file di beranda
+        if (renderer != null && !busy) work.copyTo(File(library(), name), true)
         if (renderer != null) session().edit().putString("nama", name).putInt("halaman", current()).apply()
         super.onPause()
     }
@@ -201,6 +300,8 @@ class MainActivity : Activity() {
                 if (it.moveToFirst()) name = it.getString(0)
             }
             title?.let { name = it }
+            if (uri.scheme != "file" || title?.startsWith("scan-") == true) name = freeName(name)
+            else if (intent.getStringExtra("doc") == null) name = freeName(name)
             show(0)
         } catch (e: Exception) {
             toast("Tidak bisa membuka (rusak atau berpassword)")
