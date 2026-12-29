@@ -41,7 +41,7 @@ class SettingsActivity : Activity() {
             text = "←  Pengaturan"; textSize = 22f; setTextColor(ink()); setPadding(48, 40, 48, 0)
             setOnClickListener { finish() } })
         header("Tampilan")
-        choice("Tema", "tema", listOf("Ikuti sistem", "Terang", "Gelap")) {
+        choice("Tema", "tema", listOf("Ikuti sistem", "Terang", "Gelap", "AMOLED hitam pekat", "Material You (Android 12+)")) {
             if (it == 1) s.edit().putBoolean("malam", false).apply() }
         toggle("Mode malam PDF", "Warna halaman dibalik", "malam")
         header("Membaca")
@@ -49,9 +49,13 @@ class SettingsActivity : Activity() {
         toggle("Layar tetap menyala", "Saat membaca PDF", "nyala")
         header("File")
         choice("Urutkan file", "urut", listOf("Terbaru", "Nama", "Ukuran"))
+        toggle("Balik urutan", "Z–A, terlama, atau terkecil dulu", "balik")
         row("Bersihkan cache", "Hapus file sementara") {
             cacheDir.deleteRecursively()
             Toast.makeText(this, "Cache dibersihkan", Toast.LENGTH_SHORT).show() }
+        header("AI")
+        row("Pengaturan AI", "API key, model, bahasa jawaban") {
+            startActivity(Intent(this, AiSettingsActivity::class.java)) }
         header("Tentang")
         row("Exory PDF", "Versi " + packageManager.getPackageInfo(packageName, 0).versionName) {}
         row("Kode sumber", "github.com/Exory550/Exory-PDF") {

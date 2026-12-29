@@ -33,20 +33,28 @@ fun Activity.settings() = getSharedPreferences("atur", android.content.Context.M
 
 fun Activity.isDark() = when (settings().getInt("tema", 0)) {
     1 -> false
-    2 -> true
+    2, 3 -> true
     else -> resources.configuration.uiMode and 0x30 == 0x20
 }
 
-fun Activity.ink() = if (isDark()) Color.rgb(225, 230, 245) else Color.rgb(27, 36, 65)
+fun Activity.ink() =
+    if (settings().getInt("tema", 0) == 4 && android.os.Build.VERSION.SDK_INT >= 31)
+        getColor(if (isDark()) android.R.color.system_accent1_200 else android.R.color.system_accent1_700)
+    else if (isDark()) Color.rgb(225, 230, 245) else Color.rgb(27, 36, 65)
 
 fun Activity.applyTheme(): Boolean {
-    setTheme(if (isDark()) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar)
+    val you = settings().getInt("tema", 0) == 4
+    setTheme(if (you) { if (isDark()) android.R.style.Theme_DeviceDefault_NoActionBar else android.R.style.Theme_DeviceDefault_Light_NoActionBar }
+        else if (isDark()) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar)
+    if (settings().getInt("tema", 0) == 3)
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK))
     return isDark()
 }
 
 class HomeActivity : Activity() {
     private var query = ""
     private var pinnedOnly = false
+    private var recentOnly = false
     private fun trash() = File(filesDir, "trash").apply { mkdirs() }
     private lateinit var list: ListView
     private var files = listOf<File>()
@@ -98,6 +106,11 @@ class HomeActivity : Activity() {
                 2 -> compareByDescending<File> { it.length() }
                 else -> compareByDescending<File> { it.lastModified() }
             }))
+        if (recentOnly) files = files.sortedByDescending { it.lastModified() }.take(10)
+        else if (settings().getBoolean("balik", false)) {
+            val (pinned, rest) = files.partition { stars().getBoolean(it.name, false) }
+            files = pinned + rest.reversed()
+        }
         list.adapter = object : BaseAdapter() {
             override fun getCount() = files.size
             override fun getItem(i: Int) = files[i]
@@ -161,11 +174,15 @@ class HomeActivity : Activity() {
             text = "Exory PDF"; textSize = 24f; typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE); setBackgroundColor(Color.rgb(27, 36, 65)); setPadding(48, 96, 48, 48) })
         for ((label, action) in listOf<Pair<String, () -> Unit>>(
-            "📁   Semua file" to { pinnedOnly = false; query = ""; refresh() },
-            "📌   Disematkan" to { pinnedOnly = true; refresh() },
+            "📁   Semua file" to { recentOnly = false; pinnedOnly = false; query = ""; refresh() },
+            "🕘   Terbaru" to { recentOnly = true; pinnedOnly = false; query = ""; refresh() },
+            "📌   Disematkan" to { recentOnly = false; pinnedOnly = true; refresh() },
             "🔍   Cari file" to { search() },
+            "✨   Tanya AI" to { chooseForAi() },
+            "🔑   Pengaturan AI" to { startActivity(Intent(this, AiSettingsActivity::class.java)) },
             "🗑️   Tempat sampah" to { showTrash() },
-            "⚙️   Pengaturan" to { startActivity(Intent(this, SettingsActivity::class.java)) }))
+            "⚙️   Pengaturan" to { startActivity(Intent(this, SettingsActivity::class.java)) },
+            "ℹ️   Tentang" to { about() }))
             menu.addView(TextView(this).apply {
                 text = label; textSize = 17f; setTextColor(ink()); setPadding(48, 36, 48, 36)
                 setOnClickListener { closeDrawer(); action() }
@@ -177,6 +194,14 @@ class HomeActivity : Activity() {
             addView(menu, (resources.displayMetrics.widthPixels * 0.78f).toInt(), -1)
         }
         findViewById<ViewGroup>(android.R.id.content).addView(overlay)
+    }
+
+    private fun chooseForAi() {
+        val all = library().listFiles().orEmpty().sortedByDescending { it.lastModified() }
+        if (all.isEmpty()) return Toast.makeText(this, "Impor PDF dulu", Toast.LENGTH_SHORT).show()
+        AlertDialog.Builder(this).setTitle("Tanya tentang file")
+            .setItems(all.map { it.name }.toTypedArray()) { _, i ->
+                startActivity(Intent(this, AiActivity::class.java).putExtra("doc", all[i].path)) }.show()
     }
 
     private fun search() {
