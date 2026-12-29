@@ -97,8 +97,9 @@ class MainActivity : Activity() {
             Triple("📑", "Garis besar", { actions["Garis besar"]!!() }),
             Triple("📝", "Anotasi", { panel("Anotasi", listOf("Pena", "Stabilo", "Teks", "Tandai", "Mode malam")) }),
             Triple("✍️", "Tanda tangani", { actions["Tanda tangan"]!!() }),
-            Triple("⋮", "Lebih lanjut", { panel("Lebih lanjut", listOf("Halaman", "Ekstraksi Halaman",
-                "Susun Ulang", "Konversi", "Tanda Air", "Kompres File", "Kata Sandi", "Cetak", "Pin")) })))
+            Triple("⋮", "Lebih lanjut", { panel("Lebih lanjut", listOf("#Halaman", "Halaman", "Ekstraksi Halaman", "Susun Ulang",
+                "#Edit", "Konversi", "Tanda Air", "Kompres File",
+                "#Keamanan & lainnya", "Kata Sandi", "Cetak", "Sematkan")) })))
             bar.addView(tile(icon, title, action), LinearLayout.LayoutParams(0, -2, 1f))
         button("Garis besar") { outline() }
         button("Halaman") { panel("Halaman", listOf("Ke halaman", "Bookmark", "Putar halaman",
@@ -121,28 +122,37 @@ class MainActivity : Activity() {
         }
         button("Kata Sandi") { lock() }
         button("Cetak") { print() }
-        button("Pin") {
+        button("Sematkan") {
             val pins = getSharedPreferences("bintang", MODE_PRIVATE)
             val pinned = !pins.getBoolean(name, false)
             pins.edit().putBoolean(name, pinned).apply()
-            toast(if (pinned) "📌 Disematkan di atas beranda" else "Pin dilepas") }
+            toast(if (pinned) "📌 Disematkan di atas beranda" else "Sematan dilepas") }
 
-        fun flat(label: String, action: () -> Unit) = Button(this).apply {
-            text = label; isAllCaps = false; textSize = if (label.length <= 2) 22f else 15f; setBackgroundColor(Color.TRANSPARENT); setOnClickListener { action() } }
+        fun flat(label: String, action: () -> Unit) = ImageButton(this).apply {
+            setImageDrawable(icon(label)); contentDescription = label
+            setBackgroundColor(Color.TRANSPARENT); setPadding(32, 28, 32, 28); setOnClickListener { action() } }
         val top = LinearLayout(this).apply {
-            addView(flat("←") { finish() })
+            addView(flat("back") { finish() })
             addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
-            addView(flat("🌙") { actions["Mode malam"]!!() })
-            addView(flat("🔍") { actions["Cari"]!!() })
-            addView(flat("📤") { share() })
+            addView(flat("Mode malam") { actions["Mode malam"]!!() })
+            addView(flat("search") { actions["Cari"]!!() })
+            addView(flat("share") { share() })
         }
         val tabs = LinearLayout(this).apply {
-            addView(flat("PDF") {}, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(flat("📖 Mode Baca") { readingMode() }, LinearLayout.LayoutParams(0, -2, 1f))
+            for ((label, active) in listOf("PDF" to true, "Mode Baca" to false))
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(TextView(context).apply {
+                        text = label; textSize = 15f; gravity = android.view.Gravity.CENTER; setPadding(0, 16, 0, 16)
+                        setTextColor(if (active) accent() else ink())
+                    }, -1, -2)
+                    addView(View(context).apply { if (active) setBackgroundColor(accent()) }, -1, 6)
+                    if (!active) setOnClickListener { readingMode() }
+                }, LinearLayout.LayoutParams(0, -2, 1f))
         }
 
         status = TextView(this).apply { text = "Belum ada dokumen"; setPadding(24, 12, 24, 12) }
-        list = ListView(this).apply { dividerHeight = 16 }
+        list = ListView(this).apply { dividerHeight = 16; isVerticalScrollBarEnabled = false }
         // LinearLayout di tengah agar lebar ListView bisa melebihi layar saat zoom
         val holder = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL }
         holder.addView(list, resources.displayMetrics.widthPixels, -1)
@@ -306,39 +316,36 @@ class MainActivity : Activity() {
             .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Bagikan"))
     }
 
-    private fun tile(icon: String, label: String, action: () -> Unit) = TextView(this).apply {
-        text = android.text.SpannableString("$icon\n$label").apply {
-            setSpan(android.text.style.RelativeSizeSpan(2.2f), 0, icon.length, 0)
-        }
-        textSize = 13f
-        gravity = android.view.Gravity.CENTER
-        setTextColor(ink())
-        setPadding(4, 20, 4, 20)
+    private fun tile(unused: String, label: String, action: () -> Unit) = TextView(this).apply {
+        text = label; textSize = 12f; gravity = android.view.Gravity.CENTER
+        setTextColor(ink()); setPadding(4, 18, 4, 18); compoundDrawablePadding = 8
+        setCompoundDrawablesWithIntrinsicBounds(null, icon(label), null, null)
         val ripple = android.util.TypedValue()
         context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
         setBackgroundResource(ripple.resourceId)
         setOnClickListener { action() }
     }
 
+    // Item berawalan # menjadi judul kelompok
     private fun panel(title: String, items: List<String>) {
-        val icons = mapOf("Buka" to "📂", "Scan" to "📷", "Gabung" to "🔗", "Simpan" to "💾",
-            "Cari" to "🔍", "Ke halaman" to "🔢", "Zoom +" to "➕", "Zoom -" to "➖",
-            "Mode malam" to "🌙", "Putar tampilan" to "🔄", "Tandai" to "📌", "Bookmark" to "🔖",
-            "Pena" to "🖊️", "Stabilo" to "🖍️", "Tanda tangan" to "✍️", "Teks" to "🔤",
-            "Putar halaman" to "↩️", "Hapus halaman" to "🗑️", "Halaman" to "▦", "Ekstraksi Halaman" to "📤",
-            "Susun Ulang" to "↕️", "Konversi" to "🔁", "Tanda Air" to "💧", "Kompres File" to "🗜️", "Pin" to "📌", "Cetak" to "🖨️", "Kata Sandi" to "🔒",
-            "Simpan PDF" to "💾", "Ke PNG" to "🖼️", "Ke TXT" to "📃", "OCR halaman" to "🔎", "OCR semua" to "📚",
-            "Nomor halaman" to "#️⃣")
-        val grid = GridLayout(this).apply { columnCount = 3; setPadding(16, 16, 16, 16) }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 8, 24, 16) }
         val dialog = AlertDialog.Builder(this).setTitle(title)
-            .setView(ScrollView(this).apply { addView(grid) }).create()
-        val cell = (resources.displayMetrics.widthPixels * 0.27f).toInt()
-        for (item in items) grid.addView(
-            tile(icons[item] ?: "", item) {
+            .setView(ScrollView(this).apply { addView(box) }).create()
+        var row: LinearLayout? = null
+        for (item in items) {
+            if (item.startsWith("#")) {
+                box.addView(TextView(this).apply {
+                    text = item.drop(1); textSize = 13f; setTextColor(accent()); setPadding(16, 16, 0, 0) })
+                row = null
+                continue
+            }
+            if (row == null || row.childCount == 3)
+                row = LinearLayout(this).also { it.weightSum = 3f; box.addView(it) }
+            row!!.addView(tile("", item) {
                 if (item != "Putar tampilan" && item != "Mode malam") dialog.dismiss()
                 actions[item]?.invoke()
-            },
-            GridLayout.LayoutParams().apply { width = cell })
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
         dialog.window?.setGravity(android.view.Gravity.BOTTOM)
         dialog.window?.setDimAmount(0.15f)
         dialog.show()

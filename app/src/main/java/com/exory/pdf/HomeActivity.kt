@@ -48,6 +48,8 @@ fun Activity.applyTheme(): Boolean {
         else if (isDark()) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar)
     if (settings().getInt("tema", 0) == 3)
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK))
+    window.statusBarColor = if (isDark()) Color.BLACK else Color.WHITE
+    window.decorView.systemUiVisibility = if (isDark()) 0 else android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
     return isDark()
 }
 
@@ -71,7 +73,7 @@ class HomeActivity : Activity() {
         val add = Button(this).apply {
             text = "+"; textSize = 30f; setTextColor(Color.WHITE)
             background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(Color.rgb(200, 40, 40)) }
+                shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(accent()) }
             setOnClickListener { addMenu() }
         }
         val size = (64 * resources.displayMetrics.density).toInt()
@@ -144,7 +146,7 @@ class HomeActivity : Activity() {
     } catch (e: Exception) { null }
 
     private fun fileMenu(file: File) {
-        AlertDialog.Builder(this).setTitle(file.name).setItems(arrayOf(if (stars().getBoolean(file.name, false)) "Lepas pin" else "Pin ke atas", "Ganti nama", "Hapus")) { _, i ->
+        AlertDialog.Builder(this).setTitle(file.name).setItems(arrayOf(if (stars().getBoolean(file.name, false)) "Lepas sematan" else "Sematkan", "Ganti nama", "Hapus")) { _, i ->
             if (i == 0) { stars().edit().putBoolean(file.name, !stars().getBoolean(file.name, false)).apply(); refresh() }
             else if (i == 1) rename(file)
             else AlertDialog.Builder(this).setTitle("Hapus ${file.name}?")
