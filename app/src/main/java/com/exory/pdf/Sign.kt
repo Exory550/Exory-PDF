@@ -7,56 +7,91 @@ import android.graphics.*
 import android.view.MotionEvent
 import android.view.View
 import android.widget.LinearLayout
+import kotlin.math.hypot
 
-private fun Activity.sheet(view: View, buttons: List<Triple<Int, String, (Dialog) -> Unit>>) {
-    val dialog = Dialog(this, android.R.style.Theme_Material_Light_NoActionBar)
-    val bar = toolBar(buttons.map { (image, name, action) -> Triple(image, name, { action(dialog) }) })
-    dialog.setContentView(LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        addView(bar)
-        addView(view, LinearLayout.LayoutParams(-1, 0, 1f))
-    })
-    dialog.show()
-}
+private val NAVY = Color.rgb(15, 30, 90)
 
 private class SignPad(context: Context) : View(context) {
-    val path = Path()
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 8f
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-        color = Color.rgb(15, 30, 90)
+    var strokes = listOf<Stroke>()
+        private set
+    var thickness = 1f
+    private val history = mutableListOf<List<Stroke>>()
+    private val current = mutableListOf<Dot>()
+    private val nib = Nib(resources.displayMetrics.density)
+    private val guide = Paint().apply {
+        style = Paint.Style.STROKE; strokeWidth = 3f; color = Color.GRAY
+        pathEffect = DashPathEffect(floatArrayOf(18f, 14f), 0f)
     }
 
-    override fun onDraw(canvas: Canvas) { canvas.drawPath(path, paint) }
+    fun undo() { history.removeLastOrNull()?.let { strokes = it }; invalidate() }
+    fun clear() { if (strokes.isNotEmpty()) { history.add(strokes); strokes = emptyList(); invalidate() } }
+
+    // x dan y sama-sama dibagi lebar agar bentuknya tidak gepeng
+    private fun paintAll(canvas: Canvas, scale: Float, left: Float, top: Float) {
+        for (s in strokes) drawStroke(canvas, s, left, top, scale, scale, false)
+        if (current.isNotEmpty()) drawStroke(canvas, Stroke(NAVY, current), left, top, scale, scale, false)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val y = height * 0.65f
+        canvas.drawLine(width * 0.08f, y, width * 0.92f, y, guide)
+        paintAll(canvas, width.toFloat(), 0f, 0f)
+    }
+
+    private fun add(x: Float, y: Float, t: Long, stylus: Boolean, pressure: Float) {
+        current.add(Dot(x / width, y / width, 0.011f * thickness * nib.next(x, y, t, stylus, pressure)))
+    }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (e.actionMasked == MotionEvent.ACTION_DOWN) { path.moveTo(e.x, e.y); path.lineTo(e.x, e.y) }
-        else if (e.actionMasked == MotionEvent.ACTION_MOVE) path.lineTo(e.x, e.y)
+        val stylus = e.getToolType(0) == MotionEvent.TOOL_TYPE_STYLUS
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { current.clear(); nib.start(e.x, e.y, e.eventTime); add(e.x, e.y, e.eventTime, stylus, e.pressure) }
+            MotionEvent.ACTION_MOVE -> {
+                for (i in 0 until e.historySize)
+                    add(e.getHistoricalX(i), e.getHistoricalY(i), e.getHistoricalEventTime(i), stylus, e.getHistoricalPressure(i))
+                add(e.x, e.y, e.eventTime, stylus, e.pressure)
+            }
+            MotionEvent.ACTION_UP -> { history.add(strokes); strokes = strokes + Stroke(NAVY, densify(current)); current.clear() }
+            MotionEvent.ACTION_CANCEL -> current.clear()
+        }
         invalidate()
         return true
     }
 
     // Potong gambar pas di sekeliling coretan, latar transparan
     fun export(): Bitmap? {
-        if (path.isEmpty) return null
-        val bounds = RectF().also { path.computeBounds(it, true) }
-        bounds.inset(-12f, -12f)
-        val bitmap = Bitmap.createBitmap(bounds.width().toInt(), bounds.height().toInt(), Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
-        canvas.translate(-bounds.left, -bounds.top)
-        canvas.drawPath(path, paint)
+        val dots = strokes.flatMap { it.dots }
+        if (dots.isEmpty()) return null
+        val w = width.toFloat()
+        val left = dots.minOf { it.x } * w - 20
+        val top = dots.minOf { it.y } * w - 20
+        val bitmap = Bitmap.createBitmap((dots.maxOf { it.x } * w + 20 - left).toInt(),
+            (dots.maxOf { it.y } * w + 20 - top).toInt(), Bitmap.Config.ARGB_8888)
+        paintAll(Canvas(bitmap), w, -left, -top)
         return bitmap
     }
 }
 
+private fun Activity.sheet(dialog: Dialog, top: View, body: View, vararg bottom: View) {
+    dialog.setContentView(LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(Color.WHITE)
+        addView(top)
+        addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
+        bottom.forEach { addView(it) }
+    })
+    dialog.show()
+}
+
 fun Activity.signature(done: (Bitmap) -> Unit) {
+    val dialog = Dialog(this, android.R.style.Theme_Material_Light_NoActionBar)
     val pad = SignPad(this)
-    sheet(pad, listOf(
-        Triple(R.drawable.bar_close, barLabel("Batal", "Cancel")) { d: Dialog -> d.dismiss() },
-        Triple(R.drawable.bar_undo, barLabel("Ulangi", "Clear")) { _: Dialog -> pad.path.reset(); pad.invalidate() },
-        Triple(R.drawable.bar_check, barLabel("Simpan", "Save")) { d: Dialog -> pad.export()?.let { d.dismiss(); done(it) } }))
+    val bar = toolBar(listOf(
+        Triple(R.drawable.bar_close, barLabel("Batal", "Cancel")) { dialog.dismiss() },
+        Triple(R.drawable.bar_undo, barLabel("Urungkan", "Undo")) { pad.undo() },
+        Triple(R.drawable.bar_erase, barLabel("Hapus semua", "Clear all")) { pad.clear() },
+        Triple(R.drawable.bar_check, barLabel("Simpan", "Save")) { pad.export()?.let { dialog.dismiss(); done(it) } }))
+    sheet(dialog, bar, pad, thicknessBar(this, 38) { pad.thickness = it })
 }
 
 fun textImage(text: String): Bitmap {
@@ -69,34 +104,17 @@ fun textImage(text: String): Bitmap {
     return bitmap
 }
 
-private class PlaceView(context: Context, val page: Bitmap, val item: Bitmap, var size: Float) : View(context) {
+private class PlaceView(context: Context, page: Bitmap, val item: Bitmap, var size: Float) : ZoomView(context, page) {
     var point: PointF? = null
-    private val area = RectF()
-    private var zoom = 1f
-    private var panX = 0f
-    private var panY = 0f
-    private var before: PointF? = null
-    private val hold = HoldPan(this, { zoom > 1f }, { point = before; invalidate() },
-        { dx, dy -> panX += dx; panY += dy; invalidate() })
-
-    fun zoomBy(factor: Float) {
-        val next = (zoom * factor).coerceIn(1f, 5f)
-        panX *= next / zoom
-        panY *= next / zoom
-        zoom = next
-        invalidate()
-    }
+    private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+    private var downX = 0f
+    private var downY = 0f
+    private var lastX = 0f
+    private var lastY = 0f
+    private var dragging = false
 
     override fun onDraw(canvas: Canvas) {
-        val scale = minOf(width.toFloat() / page.width, height.toFloat() / page.height) * zoom
-        val w = page.width * scale
-        val h = page.height * scale
-        val maxX = maxOf(0f, (w - width) / 2)
-        val maxY = maxOf(0f, (h - height) / 2)
-        panX = panX.coerceIn(-maxX, maxX)
-        panY = panY.coerceIn(-maxY, maxY)
-        area.set((width - w) / 2 + panX, (height - h) / 2 + panY, (width + w) / 2 + panX, (height + h) / 2 + panY)
-        canvas.drawBitmap(page, null, area, null)
+        super.onDraw(canvas)
         val p = point ?: return
         val iw = area.width() * size
         val ih = iw * item.height / item.width
@@ -105,26 +123,38 @@ private class PlaceView(context: Context, val page: Bitmap, val item: Bitmap, va
         canvas.drawBitmap(item, null, RectF(x - iw / 2, y - ih / 2, x + iw / 2, y + ih / 2), null)
     }
 
+    // Ketuk = tempel, seret = geser halaman, cubit = zoom
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (e.actionMasked == MotionEvent.ACTION_DOWN) before = point
-        if (hold.handle(e)) return true
-        // Posisi baru dipasang saat jari diseret atau diangkat, bukan saat baru menyentuh
-        if (e.actionMasked == MotionEvent.ACTION_DOWN) return true
-        point = PointF(((e.x - area.left) / area.width()).coerceIn(0f, 1f),
-            ((e.y - area.top) / area.height()).coerceIn(0f, 1f))
-        invalidate()
+        if (twoFingers(e) {}) return true
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; lastX = e.x; lastY = e.y; dragging = false }
+            MotionEvent.ACTION_MOVE -> {
+                if (hypot(e.x - downX, e.y - downY) > slop) dragging = true
+                if (dragging) pan(e.x - lastX, e.y - lastY)
+                lastX = e.x; lastY = e.y
+            }
+            MotionEvent.ACTION_UP -> if (!dragging && area.contains(e.x, e.y)) {
+                point = PointF((e.x - area.left) / area.width(), (e.y - area.top) / area.height())
+                invalidate()
+            }
+        }
         return true
     }
 }
 
 fun Activity.place(page: Bitmap, item: Bitmap, size: Float, done: (PointF, Float) -> Unit) {
+    val dialog = Dialog(this, android.R.style.Theme_Material_Light_NoActionBar)
     val view = PlaceView(this, page, item, size)
     fun resize(factor: Float) { view.size = (view.size * factor).coerceIn(0.05f, 0.95f); view.invalidate() }
-    sheet(view, listOf(
-        Triple(R.drawable.bar_close, barLabel("Batal", "Cancel")) { d: Dialog -> d.dismiss() },
-        Triple(R.drawable.bar_zoomout, barLabel("Perkecil", "Zoom out")) { _: Dialog -> view.zoomBy(0.67f) },
-        Triple(R.drawable.bar_zoomin, barLabel("Perbesar", "Zoom in")) { _: Dialog -> view.zoomBy(1.5f) },
-        Triple(R.drawable.bar_minus, barLabel("Kecil", "Smaller")) { _: Dialog -> resize(0.85f) },
-        Triple(R.drawable.bar_plus, barLabel("Besar", "Bigger")) { _: Dialog -> resize(1.18f) },
-        Triple(R.drawable.bar_check, barLabel("Tempel", "Place")) { d: Dialog -> view.point?.let { d.dismiss(); done(it, view.size) } }))
+    val top = toolBar(listOf(
+        Triple(R.drawable.bar_close, barLabel("Batal", "Cancel")) { dialog.dismiss() },
+        Triple(R.drawable.bar_zoomout, barLabel("Perkecil", "Zoom out")) { view.zoomBy(0.67f) },
+        Triple(R.drawable.bar_zoomin, barLabel("Perbesar", "Zoom in")) { view.zoomBy(1.5f) },
+        Triple(R.drawable.bar_fit, barLabel("Pas layar", "Fit")) { view.fit() },
+        Triple(R.drawable.bar_check, barLabel("Simpan", "Save")) {
+            view.point?.let { dialog.dismiss(); done(it, view.size) } }))
+    val bottom = toolBar(listOf(
+        Triple(R.drawable.bar_minus, barLabel("Kecil", "Smaller")) { resize(0.85f) },
+        Triple(R.drawable.bar_plus, barLabel("Besar", "Bigger")) { resize(1.18f) }))
+    sheet(dialog, top, view, bottom)
 }
