@@ -21,6 +21,7 @@ import kotlin.concurrent.thread
 private const val OPEN = 1
 private const val MERGE = 2
 private const val SAVE = 3
+private const val EXPORT = 4
 
 class MainActivity : Activity() {
     private lateinit var list: ListView
@@ -32,6 +33,7 @@ class MainActivity : Activity() {
     private var night = false
     private var turn = 0f
     private var busy = false
+    private var writer: ((java.io.OutputStream) -> Unit)? = null
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -60,6 +62,7 @@ class MainActivity : Activity() {
         button("Stabilo") { annotate(true) }
         button("Putar halaman") { val p = current(); edit { it.getPage(p).apply { rotation = (rotation + 90) % 360 } } }
         button("Hapus halaman") { delete() }
+        button("Alat") { tools() }
         button("Gabung") { pick(MERGE, Intent.ACTION_OPEN_DOCUMENT) }
         button("Simpan") { pick(SAVE, Intent.ACTION_CREATE_DOCUMENT) }
 
@@ -92,6 +95,12 @@ class MainActivity : Activity() {
                 val other = File(cacheDir, "merge.pdf")
                 copy(uri, other)
                 PDDocument.load(other).use { src -> src.pages.forEach { doc.importPage(it) } ; save(doc) }
+            }
+            EXPORT -> writer?.let { write ->
+                background {
+                    contentResolver.openOutputStream(uri, "wt")!!.use(write)
+                    runOnUiThread { toast("Tersimpan") }
+                }
             }
             SAVE -> try {
                 contentResolver.openOutputStream(uri, "wt")!!.use { out -> work.inputStream().use { it.copyTo(out) } }
@@ -225,6 +234,54 @@ class MainActivity : Activity() {
             }
         }
         drawOn(bitmap, marker) { strokes -> edit { writeStrokes(it, index, strokes, marker) } }
+    }
+
+    private fun tools() {
+        val items = arrayOf("Watermark", "Nomor halaman", "Ambil rentang halaman",
+            "Halaman ini ke PNG", "Teks ke TXT")
+        AlertDialog.Builder(this).setTitle("Alat").setItems(items) { _, i ->
+            when (i) {
+                0 -> ask("Teks watermark") { t -> if (t.isNotEmpty()) edit { watermark(it, t) } }
+                1 -> edit { numberPages(it) }
+                2 -> ask("Rentang, contoh 2-5") { extract(it) }
+                3 -> exportImage()
+                4 -> export("txt", "text/plain") { out ->
+                    PDDocument.load(work).use { out.write(PDFTextStripper().getText(it).toByteArray()) }
+                }
+            }
+        }.show()
+    }
+
+    private fun export(suffix: String, mime: String, write: (java.io.OutputStream) -> Unit) {
+        writer = write
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(mime).putExtra(Intent.EXTRA_TITLE, "${name.substringBeforeLast('.')}.$suffix")
+        startActivityForResult(intent, EXPORT)
+    }
+
+    private fun extract(range: String) {
+        val parts = range.split("-").mapNotNull { it.trim().toIntOrNull() }
+        if (parts.size != 2 || parts[0] < 1 || parts[1] > renderer!!.pageCount || parts[0] > parts[1])
+            return toast("Rentang tidak valid")
+        export("hal-${parts[0]}-${parts[1]}.pdf", "application/pdf") { out ->
+            PDDocument.load(work).use { source ->
+                PDDocument().use { target ->
+                    for (i in parts[0]..parts[1]) target.importPage(source.getPage(i - 1))
+                    target.save(out)
+                }
+            }
+        }
+    }
+
+    private fun exportImage() {
+        val index = current()
+        val bitmap = renderer!!.openPage(index).use { p ->
+            Bitmap.createBitmap(2000, 2000 * p.height / p.width, Bitmap.Config.ARGB_8888).also {
+                it.eraseColor(Color.WHITE)
+                p.render(it, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            }
+        }
+        export("hal-${index + 1}.png", "image/png") { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     private fun delete() {
