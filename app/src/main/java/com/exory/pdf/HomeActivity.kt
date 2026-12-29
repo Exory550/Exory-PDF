@@ -87,7 +87,7 @@ class HomeActivity : Activity() {
     private var shownDark = false
     override fun onResume() {
         super.onResume()
-        if (shownDark != isDark()) recreate() else refresh()
+        if (shownDark != isDark()) recreate() else { refresh(); MainActivity.saver.execute { runOnUiThread { refresh() } } }
     }
 
     private fun refresh() {
@@ -109,7 +109,7 @@ class HomeActivity : Activity() {
     private fun row(file: File) = LinearLayout(this).apply {
         setPadding(32, 20, 16, 20)
         gravity = Gravity.CENTER_VERTICAL
-        addView(ImageView(context).apply { setImageBitmap(thumb(file)); setBackgroundColor(Color.LTGRAY); setPadding(2, 2, 2, 2) }, 110, 140)
+        addView(ImageView(context).apply { MainActivity.saver.execute { val image = thumb(file); post { setImageBitmap(image) } }; setBackgroundColor(Color.LTGRAY); setPadding(2, 2, 2, 2) }, 110, 140)
         val date = SimpleDateFormat("dd/MM/yy", Locale.US).format(Date(file.lastModified()))
         val star = if (stars().getBoolean(file.name, false)) "📌 " else ""
         addView(TextView(context).apply {
@@ -210,7 +210,13 @@ class HomeActivity : Activity() {
                 if (name.isNotEmpty() && name != file.nameWithoutExtension) {
                     val starred = stars().getBoolean(file.name, false)
                     val target = File(library(), freeName(name))
-                    if (file.renameTo(target)) stars().edit().putBoolean(target.name, starred).apply()
+                    if (file.renameTo(target)) {
+                        stars().edit().putBoolean(target.name, starred).remove(file.name).apply()
+                        val marks = getSharedPreferences("bookmark", MODE_PRIVATE)
+                        marks.edit().putStringSet(target.name, marks.getStringSet(file.name, emptySet())).remove(file.name).apply()
+                        val last = getSharedPreferences("posisi", MODE_PRIVATE)
+                        last.edit().putInt(target.name, last.getInt(file.name, 0)).remove(file.name).apply()
+                    }
                     refresh()
                 }
             }.setNegativeButton("Batal", null).show()
@@ -240,9 +246,14 @@ class HomeActivity : Activity() {
         if (result != RESULT_OK || data == null) return
         val clip = data.clipData
         val uris = if (clip != null) (0 until clip.itemCount).map { clip.getItemAt(it).uri } else listOfNotNull(data.data)
-        try {
-            if (code == 1) uris.firstOrNull()?.let { importPdf(it) } else imagesToPdf(uris)
-        } catch (e: Exception) { Toast.makeText(this, "Gagal mengimpor: ${e.message}", Toast.LENGTH_LONG).show() }
+        Toast.makeText(this, "Mengimpor...", Toast.LENGTH_SHORT).show()
+        kotlin.concurrent.thread {
+            try {
+                if (code == 1) uris.firstOrNull()?.let { importPdf(it) } else imagesToPdf(uris)
+            } catch (e: Exception) {
+                runOnUiThread { Toast.makeText(this, "Gagal mengimpor: ${e.message}", Toast.LENGTH_LONG).show() }
+            }
+        }
     }
 
     private fun importPdf(uri: Uri) {
@@ -251,7 +262,7 @@ class HomeActivity : Activity() {
             if (it.moveToFirst()) name = it.getString(0) }
         val target = File(library(), freeName(name))
         contentResolver.openInputStream(uri)!!.use { input -> target.outputStream().use { input.copyTo(it) } }
-        open(target)
+        runOnUiThread { open(target) }
     }
 
     private fun imagesToPdf(uris: List<Uri>) {
@@ -265,7 +276,7 @@ class HomeActivity : Activity() {
         val target = File(library(), freeName("gambar.pdf"))
         target.outputStream().use { pdf.writeTo(it) }
         pdf.close()
-        open(target)
+        runOnUiThread { open(target) }
     }
 }
 

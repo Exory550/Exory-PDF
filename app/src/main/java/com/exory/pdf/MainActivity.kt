@@ -41,15 +41,17 @@ private const val EXPORT = 4
 private const val SCAN = 5
 
 class MainActivity : Activity() {
+    companion object { val saver: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newSingleThreadExecutor() }
     private lateinit var list: ListView
     private lateinit var status: TextView
     private var renderer: PdfRenderer? = null
-    private val work by lazy { File(filesDir, "work.pdf") }
+    private val work by lazy { File(noBackupFilesDir, "work.pdf") }
     private var name = "dokumen.pdf"
     private var zoom = 1f
     private var night = false
     private var turn = 0f
     private var busy = false
+    private var secret: String? = null
     private val actions = mutableMapOf<String, () -> Unit>()
     private var writer: ((java.io.OutputStream) -> Unit)? = null
 
@@ -88,7 +90,6 @@ class MainActivity : Activity() {
         button("Teks") { ask("Teks (satu baris)") { if (it.isNotEmpty()) put(textImage(it), null) } }
         button("Putar halaman") { val p = current(); edit { it.getPage(p).apply { rotation = (rotation + 90) % 360 } } }
         button("Hapus halaman") { delete() }
-        button("Alat") { tools() }
         button("Gabung") { pick(MERGE, Intent.ACTION_OPEN_DOCUMENT) }
         button("Simpan") { pick(SAVE, Intent.ACTION_CREATE_DOCUMENT) }
 
@@ -113,7 +114,11 @@ class MainActivity : Activity() {
         button("OCR semua") { ocr(null) }
         button("Nomor halaman") { edit { numberPages(it) } }
         button("Tanda Air") { ask("Teks watermark") { t -> if (t.isNotEmpty()) edit { watermark(it, t) } } }
-        button("Kompres File") { compress() }
+        button("Kompres File") {
+            AlertDialog.Builder(this).setTitle("Kompres File")
+                .setMessage("Halaman diubah menjadi gambar. Teks tidak bisa dicari atau disalin lagi, dan ukuran belum tentu lebih kecil.")
+                .setPositiveButton("Lanjutkan") { _, _ -> compress() }.setNegativeButton("Batal", null).show()
+        }
         button("Kata Sandi") { lock() }
         button("Cetak") { print() }
         button("Pin") {
@@ -136,7 +141,7 @@ class MainActivity : Activity() {
             addView(flat("📖 Mode Baca") { readingMode() }, LinearLayout.LayoutParams(0, -2, 1f))
         }
 
-        status = TextView(this).apply { text = "Tekan Buka untuk memilih PDF"; setPadding(24, 12, 24, 12) }
+        status = TextView(this).apply { text = "Belum ada dokumen"; setPadding(24, 12, 24, 12) }
         list = ListView(this).apply { dividerHeight = 16 }
         // LinearLayout di tengah agar lebar ListView bisa melebihi layar saat zoom
         val holder = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL }
@@ -157,7 +162,15 @@ class MainActivity : Activity() {
             addView(bar)
         })
         val doc = intent.getStringExtra("doc")
-        if (doc != null) open(Uri.fromFile(File(doc)), File(doc).name)
+        val previous = state?.getString("nama")
+        if (previous != null) {
+            // Layar dibuat ulang: jangan salin lagi dari sumber
+            name = previous
+            val saved = File(library(), previous)
+            if (state.getBoolean("terkunci") || !work.exists()) { if (saved.exists()) open(Uri.fromFile(saved), previous, true) }
+            else show(getSharedPreferences("posisi", MODE_PRIVATE).getInt(name, 0))
+        }
+        else if (doc != null) open(Uri.fromFile(File(doc)), File(doc).name)
         else if (intent.getBooleanExtra("scan", false)) { if (state == null) scan() }
         else intent.data?.let { open(it) }
     }
@@ -237,6 +250,8 @@ class MainActivity : Activity() {
 
     private fun lock() = passwordBox("Kata sandi baru (minimal 6 karakter)") { secret ->
         if (secret.length < 6) toast("Kata sandi terlalu pendek")
+        else passwordBox("Ulangi kata sandi") { again ->
+        if (again != secret) toast("Kata sandi tidak sama")
         else export("terkunci.pdf", "application/pdf") { out ->
             PDDocument.load(work).use { doc ->
                 val policy = StandardProtectionPolicy(secret, secret, AccessPermission())
@@ -244,6 +259,7 @@ class MainActivity : Activity() {
                 doc.protect(policy)
                 doc.save(out)
             }
+        }
         }
     }
 
@@ -253,6 +269,7 @@ class MainActivity : Activity() {
             val out = File(cacheDir, "out.pdf")
             PDDocument.load(work, secret).use { it.isAllSecurityToBeRemoved = true; it.save(out) }
             out.renameTo(work)
+            this.secret = secret
             show(0)
         } catch (e: Exception) {
             toast("Kata sandi salah atau file rusak")
@@ -327,27 +344,40 @@ class MainActivity : Activity() {
         dialog.show()
     }
 
-    private fun session() = getSharedPreferences("sesi", MODE_PRIVATE)
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        if (renderer != null) { out.putString("nama", name); out.putBoolean("terkunci", secret != null) }
+    }
 
-    // Buka kembali dokumen terakhir, termasuk perubahan yang belum disimpan
-    private fun restore() {
-        val old = File(cacheDir, "work.pdf")
-        if (!work.exists() && old.exists()) old.renameTo(work)
-        if (!work.exists()) return
-        try {
-            name = session().getString("nama", name)!!
-            show(session().getInt("halaman", 0))
-        } catch (e: Exception) {
-            close()
-            toast("Dokumen terakhir tidak bisa dibuka")
+    // Ditulis di background; dokumen berkata sandi dikunci lagi sebelum disimpan
+    private fun autosave() {
+        if (renderer == null || busy) return
+        val input = work.inputStream()
+        val target = File(library(), name)
+        val temp = File(cacheDir, "save.tmp")
+        val key = secret
+        saver.execute {
+            try {
+                input.use { source ->
+                    if (key == null) temp.outputStream().use { source.copyTo(it) }
+                    else PDDocument.load(source).use { doc ->
+                        val policy = StandardProtectionPolicy(key, key, AccessPermission())
+                        policy.encryptionKeyLength = 256
+                        doc.protect(policy)
+                        doc.save(temp)
+                    }
+                }
+                temp.renameTo(target)
+            } catch (e: Exception) {
+                runOnUiThread { toast("Gagal menyimpan otomatis") }
+            }
         }
     }
 
     override fun onPause() {
         // Simpan otomatis ke daftar file di beranda
         if (renderer != null) getSharedPreferences("posisi", MODE_PRIVATE).edit().putInt(name, current()).apply()
-        if (renderer != null && !busy) work.copyTo(File(library(), name), true)
-        if (renderer != null) session().edit().putString("nama", name).putInt("halaman", current()).apply()
+        autosave()
         super.onPause()
     }
 
@@ -388,7 +418,8 @@ class MainActivity : Activity() {
     private fun copy(uri: Uri, to: File) =
         contentResolver.openInputStream(uri)!!.use { input -> to.outputStream().use { input.copyTo(it) } }
 
-    private fun open(uri: Uri, title: String? = null) {
+    private fun open(uri: Uri, title: String? = null, again: Boolean = false) {
+        secret = null
         try {
             close()
             copy(uri, work)
@@ -396,8 +427,7 @@ class MainActivity : Activity() {
                 if (it.moveToFirst()) name = it.getString(0)
             }
             title?.let { name = it }
-            if (uri.scheme != "file" || title?.startsWith("scan-") == true) name = freeName(name)
-            else if (intent.getStringExtra("doc") == null) name = freeName(name)
+            if (!again && (uri.scheme != "file" || title?.startsWith("scan-") == true || intent.getStringExtra("doc") == null)) name = freeName(name)
             val s = getSharedPreferences("atur", MODE_PRIVATE)
             show(if (s.getBoolean("lanjut", true)) getSharedPreferences("posisi", MODE_PRIVATE).getInt(name, 0) else 0)
         } catch (e: Exception) {
@@ -506,7 +536,7 @@ class MainActivity : Activity() {
         status.text = "Memproses..."
         thread {
             try { job() } catch (e: Exception) { runOnUiThread { toast("Gagal: ${e.message}") } }
-            runOnUiThread { busy = false; status.text = name }
+            runOnUiThread { busy = false; status.text = name; autosave() }
         }
     }
 
@@ -551,24 +581,6 @@ class MainActivity : Activity() {
             }
         }
         drawOn(bitmap, marker) { strokes, colors -> edit { writeStrokes(it, index, strokes, colors, marker) } }
-    }
-
-    private fun tools() {
-        val items = arrayOf("Watermark", "Nomor halaman", "Ambil rentang halaman",
-            "Halaman ini ke PNG", "Teks ke TXT", "OCR halaman ini", "OCR semua halaman")
-        AlertDialog.Builder(this).setTitle("Alat").setItems(items) { _, i ->
-            when (i) {
-                0 -> ask("Teks watermark") { t -> if (t.isNotEmpty()) edit { watermark(it, t) } }
-                1 -> edit { numberPages(it) }
-                2 -> ask("Rentang, contoh 2-5") { extract(it) }
-                3 -> exportImage()
-                5 -> current().let { ocr(it..it) }
-                6 -> ocr(null)
-                4 -> export("txt", "text/plain") { out ->
-                    PDDocument.load(work).use { out.write(PDFTextStripper().getText(it).toByteArray()) }
-                }
-            }
-        }.show()
     }
 
     private fun scan() {
@@ -667,5 +679,13 @@ class MainActivity : Activity() {
 
     private fun toast(text: String) { Toast.makeText(this, text, Toast.LENGTH_SHORT).show() }
 
-    override fun onDestroy() { renderer?.close(); super.onDestroy() }
+    override fun onDestroy() {
+        renderer?.close()
+        if (isFinishing) {
+            if (secret != null) work.delete()
+            File(cacheDir, "print.pdf").delete()
+            File(cacheDir, "share").deleteRecursively()
+        }
+        super.onDestroy()
+    }
 }
