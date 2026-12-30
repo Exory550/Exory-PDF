@@ -106,12 +106,9 @@ fun textImage(text: String): Bitmap {
 
 private class PlaceView(context: Context, page: Bitmap, val item: Bitmap, var size: Float) : ZoomView(context, page) {
     var point: PointF? = null
-    private val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
-    private var downX = 0f
-    private var downY = 0f
-    private var lastX = 0f
-    private var lastY = 0f
-    private var dragging = false
+    private var before: PointF? = null
+    private var offsetX = 0f
+    private var offsetY = 0f
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -123,20 +120,28 @@ private class PlaceView(context: Context, page: Bitmap, val item: Bitmap, var si
         canvas.drawBitmap(item, null, RectF(x - iw / 2, y - ih / 2, x + iw / 2, y + ih / 2), null)
     }
 
-    // Ketuk = tempel, seret = geser halaman, cubit = zoom
+    // Satu jari memindahkan objek, dua jari menggeser dan memperbesar halaman
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (twoFingers(e) {}) return true
-        when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; lastX = e.x; lastY = e.y; dragging = false }
-            MotionEvent.ACTION_MOVE -> {
-                if (hypot(e.x - downX, e.y - downY) > slop) dragging = true
-                if (dragging) pan(e.x - lastX, e.y - lastY)
-                lastX = e.x; lastY = e.y
+        if (twoFingers(e) { point = before; invalidate() }) return true
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+            before = point
+            offsetX = 0f
+            offsetY = 0f
+            point?.let {
+                val dx = area.left + it.x * area.width() - e.x
+                val dy = area.top + it.y * area.height() - e.y
+                val half = area.width() * size / 2
+                // Memegang objek: jangan sampai melompat ke ujung jari
+                if (kotlin.math.abs(dx) < half && kotlin.math.abs(dy) < half * item.height / item.width + 40) {
+                    offsetX = dx
+                    offsetY = dy
+                }
             }
-            MotionEvent.ACTION_UP -> if (!dragging && area.contains(e.x, e.y)) {
-                point = PointF((e.x - area.left) / area.width(), (e.y - area.top) / area.height())
-                invalidate()
-            }
+        }
+        if (e.actionMasked != MotionEvent.ACTION_CANCEL) {
+            point = PointF(((e.x + offsetX - area.left) / area.width()).coerceIn(0f, 1f),
+                ((e.y + offsetY - area.top) / area.height()).coerceIn(0f, 1f))
+            invalidate()
         }
         return true
     }

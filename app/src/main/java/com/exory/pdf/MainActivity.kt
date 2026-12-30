@@ -48,6 +48,8 @@ class MainActivity : Activity() {
     private val work by lazy { File(noBackupFilesDir, "work.pdf") }
     private var name = "dokumen.pdf"
     private var zoom = 1f
+    private lateinit var pages: ZoomLayout
+    private var sharp = 1.5f
     private var night = false
     private var turn = 0f
     private var busy = false
@@ -153,19 +155,17 @@ class MainActivity : Activity() {
 
         status = TextView(this).apply { text = tr("Belum ada dokumen"); setPadding(24, 12, 24, 12) }
         list = ListView(this).apply { dividerHeight = 16; isVerticalScrollBarEnabled = false }
-        // LinearLayout di tengah agar lebar ListView bisa melebihi layar saat zoom
-        val holder = LinearLayout(this).apply { gravity = android.view.Gravity.CENTER_HORIZONTAL }
-        holder.addView(list, resources.displayMetrics.widthPixels, -1)
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(top)
             addView(tabs)
-            val scroller = HorizontalScrollView(context).apply { isFillViewport = true; addView(holder) }
-            val pinch = PinchLayout(context, { zoom }) { ratio, x, y ->
-                if (renderer != null) pinched(scroller, ratio, x, y)
+            pages = ZoomLayout(context, list) { z ->
+                zoom = z
+                // Render ulang lebih tajam tanpa mengubah tata letak
+                val wanted = z.coerceAtLeast(1.5f)
+                if (renderer != null && Math.abs(wanted - sharp) > 0.4f) { sharp = wanted; refresh() }
             }
-            pinch.addView(scroller)
-            addView(pinch, LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(pages, LinearLayout.LayoutParams(-1, 0, 1f))
             status.maxLines = 1
             status.ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
             addView(status)
@@ -485,7 +485,7 @@ class MainActivity : Activity() {
         override fun getItemId(i: Int) = i.toLong()
         override fun getView(i: Int, old: View?, parent: ViewGroup): View {
             val view = old as? ImageView ?: ImageView(this@MainActivity).apply { adjustViewBounds = true }
-            val width = list.layoutParams.width.coerceAtMost(2400)
+            val width = (resources.displayMetrics.widthPixels * sharp).toInt().coerceAtMost(2400)
             var bitmap = renderer!!.openPage(i).use { p ->
                 Bitmap.createBitmap(width, width * p.height / p.width, Bitmap.Config.ARGB_8888).also {
                     it.eraseColor(Color.WHITE)
@@ -504,32 +504,8 @@ class MainActivity : Activity() {
     private fun go(page: Int) { list.setSelection(page.coerceIn(0, (renderer!!.pageCount - 1))) }
     private fun refresh() { (list.adapter as BaseAdapter).notifyDataSetChanged() }
     private fun setZoom(z: Float) {
-        zoom = z.coerceIn(0.5f, 3f)
-        list.layoutParams = list.layoutParams.apply { width = (resources.displayMetrics.widthPixels * zoom).toInt() }
-        refresh()
-    }
-
-    // Jaga agar titik di antara kedua jari tetap di tempatnya setelah zoom
-    private fun pinched(scroller: HorizontalScrollView, ratio: Float, x: Float, y: Float) {
-        // Jangkar: titik di halaman yang berada tepat di antara kedua jari
-        val index = (0 until list.childCount).firstOrNull { list.getChildAt(it).bottom >= y } ?: 0
-        val child = list.getChildAt(index) ?: return
-        val page = list.firstVisiblePosition + index
-        val down = (y - child.top) / child.height
-        val across = (scroller.scrollX + x - child.left - (list.parent as View).left) / child.width
-        val oldHeight = child.height
-        val oldWidth = child.width
-        val before = zoom
-        setZoom(zoom * ratio)
-        val real = zoom / before
-        list.setSelectionFromTop(page, (y - down * oldHeight * real).toInt())
-        list.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
-            override fun onPreDraw(): Boolean {
-                list.viewTreeObserver.removeOnPreDrawListener(this)
-                scroller.scrollTo((across * oldWidth * real - x).toInt(), 0)
-                return true
-            }
-        })
+        zoom = z.coerceIn(1f, 4f)
+        pages.animateTo(zoom)
     }
 
     private fun prefs() = getSharedPreferences("bookmark", MODE_PRIVATE)
