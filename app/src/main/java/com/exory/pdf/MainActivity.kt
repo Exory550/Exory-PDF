@@ -351,9 +351,9 @@ class MainActivity : Activity() {
     private fun spring(view: View, x: Float, y: Float) {
         view.translationX = x
         view.translationY = y
-        view.alpha = 0.2f
-        view.animate().translationX(0f).translationY(0f).alpha(1f).setDuration(280)
-            .setInterpolator(android.view.animation.OvershootInterpolator(1.5f)).start()
+        view.alpha = 0f
+        view.animate().translationX(0f).translationY(0f).alpha(1f).setDuration(160)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
     }
 
     // Satu popup dipakai untuk semua tingkat menu, jadi tidak ada jeda tutup-buka
@@ -393,6 +393,8 @@ class MainActivity : Activity() {
         val current = menus.lastOrNull() ?: return dialog.dismiss()
         val box = menuBox ?: return
         dialog.setTitle(tr(current.first))
+        // Tinggi popup dipertahankan supaya tidak melompat saat berpindah menu
+        if (box.height > box.minimumHeight) box.minimumHeight = box.height
         box.removeAllViews()
         var row: LinearLayout? = null
         for (item in current.second) {
@@ -412,8 +414,8 @@ class MainActivity : Activity() {
             setOnClickListener { if (menus.size > 1) previousMenu() else { menus.clear(); dialog.dismiss() } }
         }
         val dp = resources.displayMetrics.density
-        if (direction == 0) spring(dialog.window!!.decorView, 0f, 56 * dp)
-        else spring(box, direction * 48 * dp, 0f)
+        if (direction == 0) spring(dialog.window!!.decorView, 0f, 24 * dp)
+        else spring(box, 0f, 0f)
     }
 
     private fun pickItem(dialog: AlertDialog, item: String) {
