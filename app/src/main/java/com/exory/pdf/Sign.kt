@@ -94,17 +94,42 @@ fun Activity.signature(done: (Bitmap) -> Unit) {
     sheet(dialog, bar, pad, thicknessBar(this, 38) { pad.thickness = it })
 }
 
-fun textImage(text: String): Bitmap {
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 64f; color = Color.BLACK }
+// Menyimpan teks asal agar bisa digambar ulang (Bold / Regular)
+private val textSources = java.util.WeakHashMap<Bitmap, String>()
+
+fun textImage(text: String, bold: Boolean = false): Bitmap {
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 64f; color = Color.BLACK
+        if (bold) typeface = Typeface.DEFAULT_BOLD
+    }
     val lines = text.lines()
     val width = lines.maxOf { paint.measureText(it) }.toInt() + 8
     val bitmap = Bitmap.createBitmap(width, lines.size * 76, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     lines.forEachIndexed { i, line -> canvas.drawText(line, 4f, i * 76 + 60f, paint) }
+    textSources[bitmap] = text
     return bitmap
 }
 
-private class PlaceView(context: Context, page: Bitmap, val item: Bitmap, var size: Float) : ZoomView(context, page) {
+private const val PAD = 8
+
+// radius positif menebalkan garis, negatif menipiskan
+private fun weighted(source: Bitmap, radius: Int): Bitmap {
+    val out = Bitmap.createBitmap(source.width + PAD * 2, source.height + PAD * 2, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(out)
+    val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+    val at = PAD.toFloat()
+    canvas.drawBitmap(source, at, at, paint)
+    if (radius < 0) paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+    val r = kotlin.math.abs(radius).toFloat()
+    if (r > 0f) for (k in 0 until 8) {
+        val angle = k * Math.PI / 4
+        canvas.drawBitmap(source, at + r * Math.cos(angle).toFloat(), at + r * Math.sin(angle).toFloat(), paint)
+    }
+    return out
+}
+
+private class PlaceView(context: Context, page: Bitmap, var item: Bitmap, var size: Float) : ZoomView(context, page) {
     var point: PointF? = null
     private var before: PointF? = null
     private var offsetX = 0f
@@ -147,19 +172,60 @@ private class PlaceView(context: Context, page: Bitmap, val item: Bitmap, var si
     }
 }
 
-fun Activity.place(page: Bitmap, item: Bitmap, size: Float, done: (PointF, Float) -> Unit) {
+private fun Activity.sliderRow(low: String, high: String, max: Int, start: Int, changed: (Int) -> Unit) =
+    LinearLayout(this).apply {
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        setPadding(32, 16, 32, 16)
+        fun name(value: String) = android.widget.TextView(context).apply {
+            text = value; textSize = 14f; setTextColor(Color.rgb(27, 36, 65))
+        }
+        addView(name(low))
+        addView(android.widget.SeekBar(context).apply {
+            this.max = max
+            progress = start
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: android.widget.SeekBar, value: Int, user: Boolean) { changed(value) }
+                override fun onStartTrackingTouch(bar: android.widget.SeekBar) {}
+                override fun onStopTrackingTouch(bar: android.widget.SeekBar) {}
+            })
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        addView(name(high))
+    }
+
+fun Activity.place(page: Bitmap, item: Bitmap, size: Float, done: (PointF, Float, Bitmap) -> Unit) {
     val dialog = Dialog(this, android.R.style.Theme_Material_Light_NoActionBar)
-    val view = PlaceView(this, page, item, size)
-    fun resize(factor: Float) { view.size = (view.size * factor).coerceIn(0.05f, 0.95f); view.invalidate() }
+    val text = textSources[item]
+    var base = item
+    var radius = 0
+    val view = PlaceView(this, page, weighted(base, 0), size)
+    fun redraw() { view.item = weighted(base, radius); view.invalidate() }
     val top = toolBar(listOf(
         Triple(R.drawable.bar_close, barLabel("Batal", "Cancel")) { dialog.dismiss() },
         Triple(R.drawable.bar_zoomout, barLabel("Perkecil", "Zoom out")) { view.zoomBy(0.67f) },
         Triple(R.drawable.bar_zoomin, barLabel("Perbesar", "Zoom in")) { view.zoomBy(1.5f) },
         Triple(R.drawable.bar_fit, barLabel("Pas layar", "Fit")) { view.fit() },
         Triple(R.drawable.bar_check, barLabel("Simpan", "Save")) {
-            view.point?.let { dialog.dismiss(); done(it, view.size) } }))
-    val bottom = toolBar(listOf(
-        Triple(R.drawable.bar_minus, barLabel("Kecil", "Smaller")) { resize(0.85f) },
-        Triple(R.drawable.bar_plus, barLabel("Besar", "Bigger")) { resize(1.18f) }))
-    sheet(dialog, top, view, bottom)
+            view.point?.let { dialog.dismiss(); done(it, view.size, view.item) } }))
+    // Skala kuadrat: lebih teliti untuk ukuran kecil
+    val start = (Math.sqrt(((size - 0.03f) / 0.92f).coerceIn(0f, 1f).toDouble()) * 200).toInt()
+    val controls = mutableListOf<View>(
+        sliderRow(barLabel("Kecil", "Small"), barLabel("Besar", "Large"), 200, start) {
+            val t = it / 200f
+            view.size = 0.03f + t * t * 0.92f
+            view.invalidate()
+        },
+        sliderRow(barLabel("Tipis", "Thin"), barLabel("Tebal", "Thick"), 8, 2) { radius = it - 2; redraw() })
+    if (text != null) controls.add(android.widget.CheckBox(this).apply {
+        this.text = "Bold"
+        setTextColor(Color.rgb(27, 36, 65))
+        setPadding(16, 16, 32, 16)
+        setOnCheckedChangeListener { _, bold ->
+            val old = base.width + PAD * 2
+            base = textImage(text, bold)
+            // Tinggi huruf tetap sama walau teks tebal lebih lebar
+            view.size = view.size * (base.width + PAD * 2) / old
+            redraw()
+        }
+    })
+    sheet(dialog, top, view, *controls.toTypedArray())
 }
