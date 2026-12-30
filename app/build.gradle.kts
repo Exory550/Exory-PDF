@@ -6,8 +6,8 @@ android {
         applicationId = "com.exory.pdf"
         minSdk = 26
         targetSdk = 34
-        versionCode = 22
-        versionName = "0.15.1"
+        versionCode = 100
+        versionName = "1.0.0"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
