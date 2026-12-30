@@ -84,6 +84,7 @@ class HomeActivity : Activity() {
             addView(body)
             addView(add, FrameLayout.LayoutParams(size, size, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, 48, 64) })
         })
+        if (state == null) showSplash()
         list.setOnItemClickListener { _, _, i, _ -> open(files[i]) }
         section = state?.getString("bagian") ?: ""
         showNavigation()
