@@ -677,7 +677,7 @@ class MainActivity : Activity() {
             }
         }
         val start = size ?: (item.width / 64f * 0.025f).coerceIn(0.05f, 0.9f)
-        place(page, item, start) { point, chosen -> edit { addImage(it, index, item, point, chosen) } }
+        place(page, item, start) { point, chosen, image -> edit { addImage(it, index, image, point, chosen) } }
     }
 
     private fun delete() {
