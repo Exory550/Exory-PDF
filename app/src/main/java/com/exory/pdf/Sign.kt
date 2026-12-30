@@ -15,6 +15,11 @@ private class SignPad(context: Context) : View(context) {
     var strokes = listOf<Stroke>()
         private set
     var thickness = 1f
+    fun restyle(value: Float) {
+        strokes.lastOrNull()?.let { strokes = strokes.dropLast(1) + scaled(it, value / thickness) }
+        thickness = value
+        invalidate()
+    }
     private val history = mutableListOf<List<Stroke>>()
     private val current = mutableListOf<Dot>()
     private val nib = Nib(resources.displayMetrics.density)
@@ -91,7 +96,7 @@ fun Activity.signature(done: (Bitmap) -> Unit) {
         Triple(R.drawable.bar_undo, barLabel("Urungkan", "Undo")) { pad.undo() },
         Triple(R.drawable.bar_erase, barLabel("Hapus semua", "Clear all")) { pad.clear() },
         Triple(R.drawable.bar_check, barLabel("Simpan", "Save")) { pad.export()?.let { dialog.dismiss(); done(it) } }))
-    sheet(dialog, bar, pad, thicknessBar(this, 38) { pad.thickness = it })
+    sheet(dialog, bar, pad, thicknessBar(this, 17) { pad.restyle(it) })
 }
 
 // Menyimpan teks asal agar bisa digambar ulang (Bold / Regular)
@@ -172,25 +177,64 @@ private class PlaceView(context: Context, page: Bitmap, var item: Bitmap, var si
     }
 }
 
-private fun Activity.sliderRow(low: String, high: String, max: Int, start: Int, changed: (Int) -> Unit) =
-    LinearLayout(this).apply {
-        gravity = android.view.Gravity.CENTER_VERTICAL
-        setPadding(32, 16, 32, 16)
-        fun name(value: String) = android.widget.TextView(context).apply {
-            text = value; textSize = 14f; setTextColor(Color.rgb(27, 36, 65))
+// Pratinjau watermark di halaman pertama sebelum diterapkan
+fun Activity.watermarkPreview(text: String, done: (Float, Float) -> Unit) {
+    val file = java.io.File(noBackupFilesDir, "work.pdf")
+    val page = android.graphics.pdf.PdfRenderer(android.os.ParcelFileDescriptor.open(file,
+        android.os.ParcelFileDescriptor.MODE_READ_ONLY)).use { pdf ->
+        pdf.openPage(0).use { p ->
+            Bitmap.createBitmap(1080, 1080 * p.height / p.width, Bitmap.Config.ARGB_8888).also {
+                it.eraseColor(Color.WHITE)
+                p.render(it, null, null, android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            }
         }
-        addView(name(low))
-        addView(android.widget.SeekBar(context).apply {
-            this.max = max
-            progress = start
-            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(bar: android.widget.SeekBar, value: Int, user: Boolean) { changed(value) }
-                override fun onStartTrackingTouch(bar: android.widget.SeekBar) {}
-                override fun onStopTrackingTouch(bar: android.widget.SeekBar) {}
-            })
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        addView(name(high))
     }
+    var scale = 1f
+    var shade = 0.25f
+    val view = object : View(this) {
+        override fun onDraw(canvas: Canvas) {
+            val k = minOf(width.toFloat() / page.width, height.toFloat() / page.height)
+            val w = page.width * k
+            val h = page.height * k
+            canvas.translate((width - w) / 2, (height - h) / 2)
+            canvas.drawBitmap(page, null, RectF(0f, 0f, w, h), null)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
+                color = Color.argb((shade * 255).toInt(), 128, 128, 128); textSize = 1f
+            }
+            // Rumus ukuran sama dengan yang dipakai saat menulis ke PDF
+            paint.textSize = 100f
+            val unit = paint.measureText(text) / 100f
+            paint.textSize = minOf(kotlin.math.hypot(w, h) * 0.7f / unit, w / 5) * scale
+            canvas.rotate(-Math.toDegrees(kotlin.math.atan2(h, w).toDouble()).toFloat(), w / 2, h / 2)
+            canvas.drawText(text, w / 2, h / 2, paint)
+        }
+    }
+    val dialog = Dialog(this, android.R.style.Theme_Material_Light_NoActionBar)
+    val top = toolBar(listOf(
+        Triple(R.drawable.bar_close, barLabel("Batal", "Cancel")) { dialog.dismiss() },
+        Triple(R.drawable.bar_check, barLabel("Simpan", "Save")) { dialog.dismiss(); done(scale, shade) }))
+    fun name(value: String) = android.widget.TextView(this).apply {
+        this.text = value; setTextColor(Color.rgb(27, 36, 65)); setPadding(48, 8, 0, 0) }
+    sheet(dialog, top, view,
+        name(barLabel("Ukuran", "Size")),
+        stepRow(this, 100, 33) { scale = 0.5f + it / 100f * 1.5f; view.invalidate() },
+        name(barLabel("Kepekatan", "Darkness")),
+        stepRow(this, 100, 20) { shade = 0.1f + it / 100f * 0.75f; view.invalidate() })
+}
+
+// Tombol tambahan di dialog kata sandi: beralih antara PIN angka dan huruf
+fun pinButton(dialog: android.app.AlertDialog, input: android.widget.EditText) {
+    val button = dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL)
+    var pin = false
+    button.setOnClickListener {
+        pin = !pin
+        input.text.clear()
+        input.inputType = if (pin) android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            else android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        button.text = if (pin) barLabel("Pakai huruf", "Use letters") else barLabel("PIN angka", "Number PIN")
+    }
+}
 
 fun Activity.place(page: Bitmap, item: Bitmap, size: Float, done: (PointF, Float, Bitmap) -> Unit) {
     val dialog = Dialog(this, android.R.style.Theme_Material_Light_NoActionBar)
@@ -209,12 +253,12 @@ fun Activity.place(page: Bitmap, item: Bitmap, size: Float, done: (PointF, Float
     // Skala kuadrat: lebih teliti untuk ukuran kecil
     val start = (Math.sqrt(((size - 0.03f) / 0.92f).coerceIn(0f, 1f).toDouble()) * 200).toInt()
     val controls = mutableListOf<View>(
-        sliderRow(barLabel("Kecil", "Small"), barLabel("Besar", "Large"), 200, start) {
+        stepRow(this, 200, start) {
             val t = it / 200f
             view.size = 0.03f + t * t * 0.92f
             view.invalidate()
         },
-        sliderRow(barLabel("Tipis", "Thin"), barLabel("Tebal", "Thick"), 8, 2) { radius = it - 2; redraw() })
+        stepRow(this, 8, 2) { radius = it - 2; redraw() })
     if (text != null) controls.add(android.widget.CheckBox(this).apply {
         this.text = "Bold"
         setTextColor(Color.rgb(27, 36, 65))

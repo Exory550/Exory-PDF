@@ -37,13 +37,13 @@ private fun PDPageContentStream.write(text: String, size: Float, matrix: Matrix)
 
 private fun textWidth(text: String, size: Float) = PDType1Font.HELVETICA_BOLD.getStringWidth(text) / 1000 * size
 
-fun watermark(doc: PDDocument, text: String) {
+fun watermark(doc: PDDocument, text: String, scale: Float = 1f, alpha: Float = 0.25f) {
     for (page in doc.pages) stamp(doc, page) { out, w, h ->
-        val size = minOf(hypot(w, h) * 0.7f / textWidth(text, 1f), w / 5)
+        val size = minOf(hypot(w, h) * 0.7f / textWidth(text, 1f), w / 5) * scale
         val angle = atan2(h, w).toDouble()
         val half = textWidth(text, size) / 2
         val state = PDExtendedGraphicsState()
-        state.setNonStrokingAlphaConstant(0.25f)
+        state.setNonStrokingAlphaConstant(alpha)
         out.setGraphicsStateParameters(state)
         out.setNonStrokingColor(128, 128, 128)
         val tx = w / 2 - half * Math.cos(angle).toFloat()

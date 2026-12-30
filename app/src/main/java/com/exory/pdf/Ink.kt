@@ -63,14 +63,32 @@ class Nib(private val density: Float) {
     }
 }
 
-fun thicknessBar(context: Context, start: Int, changed: (Float) -> Unit) = SeekBar(context).apply {
-    max = 100; progress = start; setPadding(64, 24, 64, 24)
-    setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-        override fun onProgressChanged(s: SeekBar, p: Int, user: Boolean) { changed(0.4f + p / 100f * 1.6f) }
+// Baris "−  garis  +"
+fun stepRow(context: Context, max: Int, start: Int, changed: (Int) -> Unit) = android.widget.LinearLayout(context).apply {
+    gravity = android.view.Gravity.CENTER_VERTICAL
+    setPadding(16, 4, 16, 4)
+    val bar = SeekBar(context)
+    bar.max = max
+    bar.progress = start
+    bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+        override fun onProgressChanged(s: SeekBar, p: Int, user: Boolean) { changed(p) }
         override fun onStartTrackingTouch(s: SeekBar) {}
         override fun onStopTrackingTouch(s: SeekBar) {}
     })
+    fun sign(value: String, direction: Int) = android.widget.TextView(context).apply {
+        text = value; textSize = 30f; gravity = android.view.Gravity.CENTER
+        setTextColor(Color.rgb(0, 121, 107)); setPadding(36, 0, 36, 0)
+        setOnClickListener { bar.progress = bar.progress + direction * maxOf(1, max / 20) }
+    }
+    addView(sign("−", -1))
+    addView(bar, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+    addView(sign("+", 1))
 }
+
+fun thicknessBar(context: Context, start: Int, changed: (Float) -> Unit) =
+    stepRow(context, 100, start) { changed(0.4f + it / 100f * 3.6f) }
+
+fun scaled(s: Stroke, ratio: Float) = Stroke(s.color, s.dots.map { Dot(it.x, it.y, it.w * ratio) })
 
 // Halaman yang bisa dicubit dan digeser
 abstract class ZoomView(context: Context, val page: Bitmap) : View(context) {

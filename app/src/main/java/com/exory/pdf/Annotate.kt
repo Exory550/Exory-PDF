@@ -18,6 +18,11 @@ private class DrawView(context: Context, page: Bitmap, val marker: Boolean) : Zo
     var ink = if (marker) Color.rgb(255, 220, 0) else Color.rgb(200, 30, 30)
     var thickness = 1f
     var erasing = false
+    fun restyle(value: Float) {
+        strokes.lastOrNull()?.let { strokes = strokes.dropLast(1) + scaled(it, value / thickness) }
+        thickness = value
+        invalidate()
+    }
     private val history = mutableListOf<List<Stroke>>()
     private var before = listOf<Stroke>()
     private val current = mutableListOf<Dot>()
@@ -125,7 +130,7 @@ fun Activity.drawOn(page: Bitmap, marker: Boolean, done: (List<Stroke>, List<Int
         addView(bar)
         addView(view, LinearLayout.LayoutParams(-1, 0, 1f))
         setBackgroundColor(Color.WHITE)
-        addView(thicknessBar(context, 38) { view.thickness = it })
+        addView(thicknessBar(context, 17) { view.restyle(it) })
         addView(palette)
     })
     dialog.show()

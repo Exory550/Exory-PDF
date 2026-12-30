@@ -116,7 +116,7 @@ class MainActivity : Activity() {
         button("OCR halaman") { current().let { ocr(it..it) } }
         button("OCR semua") { ocr(null) }
         button("Nomor halaman") { edit { numberPages(it) } }
-        button("Tanda Air") { ask(tr("Teks watermark")) { t -> if (t.isNotEmpty()) edit { watermark(it, t) } } }
+        button("Tanda Air") { ask(tr("Teks watermark")) { t -> if (t.isNotEmpty()) watermarkPreview(t) { scale, alpha -> edit { watermark(it, t, scale, alpha) } } } }
         button("Kompres File") {
             AlertDialog.Builder(this).setTitle(tr("Kompres File"))
                 .setMessage(tr("Halaman diubah menjadi gambar. Teks tidak bisa dicari atau disalin lagi, dan ukuran belum tentu lebih kecil."))
@@ -255,7 +255,8 @@ class MainActivity : Activity() {
             })
         })
             .setPositiveButton("OK") { _, _ -> done(input.text.toString()) }
-            .setNegativeButton(tr("Batal"), null).show()
+            .setNegativeButton(tr("Batal"), null).setNeutralButton(barLabel("PIN angka", "Number PIN"), null)
+            .show().also { pinButton(it, input) }
     }
 
     private fun lock() = passwordBox(tr("Kata sandi baru (minimal 6 karakter)")) { secret ->
