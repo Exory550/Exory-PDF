@@ -45,7 +45,7 @@ fun Activity.ink() =
 fun Activity.applyTheme(): Boolean {
     languageChoice = settings().getInt("bahasa", 0)
     val you = settings().getInt("tema", 0) == 4
-    setTheme(if (you) { if (isDark()) R.style.You_Dark else R.style.You_Light }
+    setTheme(if (you) { if (isDark()) android.R.style.Theme_DeviceDefault_NoActionBar else android.R.style.Theme_DeviceDefault_Light_NoActionBar }
         else if (isDark()) android.R.style.Theme_Material_NoActionBar else android.R.style.Theme_Material_Light_NoActionBar)
     if (settings().getInt("tema", 0) == 3)
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK))
