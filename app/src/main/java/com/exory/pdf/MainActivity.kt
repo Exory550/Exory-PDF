@@ -336,7 +336,7 @@ class MainActivity : Activity() {
         window.decorView.postDelayed({
             if (!menuShowing && !busy && !isFinishing && hasWindowFocus())
                 menus.lastOrNull()?.let { panel(it.first, it.second) }
-        }, 250)
+        }, 120)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -344,40 +344,88 @@ class MainActivity : Activity() {
         if (hasFocus) resumeMenu()
     }
 
+    private var menuDialog: AlertDialog? = null
+    private var menuBox: LinearLayout? = null
+
+    // Pantulan ringan saat menu muncul atau berpindah
+    private fun spring(view: View, x: Float, y: Float) {
+        view.translationX = x
+        view.translationY = y
+        view.alpha = 0.2f
+        view.animate().translationX(0f).translationY(0f).alpha(1f).setDuration(280)
+            .setInterpolator(android.view.animation.OvershootInterpolator(1.5f)).start()
+    }
+
+    // Satu popup dipakai untuk semua tingkat menu, jadi tidak ada jeda tutup-buka
     private fun panel(title: String, items: List<String>) {
         if (menus.lastOrNull()?.first != title) menus.add(title to items)
+        menuDialog?.let { if (it.isShowing) return fill(it, 1) }
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 8, 24, 16) }
         val dialog = AlertDialog.Builder(this).setTitle(tr(title))
             .setView(ScrollView(this).apply { addView(box) })
-            .setNegativeButton(if (menus.size > 1) barLabel("Kembali", "Back") else tr("Tutup")) { _, _ -> menus.removeLastOrNull() }
+            .setNegativeButton(tr("Tutup"), null)
             .create()
-        dialog.setOnCancelListener { menus.removeLastOrNull() }
-        dialog.setOnDismissListener { menuShowing = false; resumeMenu() }
+        menuDialog = dialog
+        menuBox = box
+        dialog.setOnCancelListener { menus.clear() }
+        dialog.setOnDismissListener { menuShowing = false; menuDialog = null; resumeMenu() }
+        dialog.setOnKeyListener { _, key, event ->
+            if (key == android.view.KeyEvent.KEYCODE_BACK && menus.size > 1) {
+                if (event.action == android.view.KeyEvent.ACTION_UP) previousMenu()
+                true
+            } else false
+        }
+        dialog.window?.setGravity(android.view.Gravity.BOTTOM)
+        dialog.window?.setDimAmount(0.15f)
+        dialog.window?.setWindowAnimations(0)
+        menuShowing = true
+        dialog.show()
+        fill(dialog, 0)
+    }
+
+    private fun previousMenu() {
+        menus.removeLastOrNull()
+        menuDialog?.let { fill(it, -1) }
+    }
+
+    // direction: 1 maju, -1 kembali, 0 baru dibuka. Item berawalan # menjadi judul kelompok
+    private fun fill(dialog: AlertDialog, direction: Int) {
+        val current = menus.lastOrNull() ?: return dialog.dismiss()
+        val box = menuBox ?: return
+        dialog.setTitle(tr(current.first))
+        box.removeAllViews()
         var row: LinearLayout? = null
-        for (item in items) {
+        for (item in current.second) {
             if (item.startsWith("#")) {
                 box.addView(TextView(this).apply {
                     text = tr(item.drop(1)); textSize = 13f; setTextColor(accent()); setPadding(16, 16, 0, 0) })
                 row = null
                 continue
             }
-            if (row == null || row.childCount == 3)
-                row = LinearLayout(this).also { it.weightSum = 3f; box.addView(it) }
-            row!!.addView(tile("", item) {
-                if (item != "Putar tampilan" && item != "Mode malam") {
-                    // Jangan buka ulang sebelum aksinya sempat berjalan
-                    dialog.setOnDismissListener(null)
-                    menuShowing = false
-                    dialog.dismiss()
-                }
-                actions[item]?.invoke()
-                resumeMenu()
-            }, LinearLayout.LayoutParams(0, -2, 1f))
+            val line = row?.takeIf { it.childCount < 3 }
+                ?: LinearLayout(this).also { it.weightSum = 3f; box.addView(it) }
+            row = line
+            line.addView(tile("", item) { pickItem(dialog, item) }, LinearLayout.LayoutParams(0, -2, 1f))
         }
-        dialog.window?.setGravity(android.view.Gravity.BOTTOM)
-        dialog.window?.setDimAmount(0.15f)
-        menuShowing = true
-        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).apply {
+            text = if (menus.size > 1) barLabel("Kembali", "Back") else tr("Tutup")
+            setOnClickListener { if (menus.size > 1) previousMenu() else { menus.clear(); dialog.dismiss() } }
+        }
+        val dp = resources.displayMetrics.density
+        if (direction == 0) spring(dialog.window!!.decorView, 0f, 56 * dp)
+        else spring(box, direction * 48 * dp, 0f)
+    }
+
+    private fun pickItem(dialog: AlertDialog, item: String) {
+        // Submenu dan sakelar tidak menutup popup
+        if (item !in setOf("Halaman", "Konversi", "Putar tampilan", "Mode malam", "Tandai", "Sematkan")) {
+            dialog.setOnDismissListener(null)
+            menuShowing = false
+            menuDialog = null
+            dialog.dismiss()
+            actions[item]?.invoke()
+            resumeMenu()
+        } else actions[item]?.invoke()
     }
 
     override fun onSaveInstanceState(out: Bundle) {
