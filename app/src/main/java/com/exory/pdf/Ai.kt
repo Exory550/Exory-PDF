@@ -117,7 +117,7 @@ class AiActivity : Activity() {
             text = tr("Membaca %s...", file.name) }
         val scroll = ScrollView(this).apply { addView(chat) }
         val input = EditText(this).apply { hint = tr("Tanya isi PDF") }
-        val mode = Button(this).apply { text = tr(PROVIDERS[provider]) + " ▾" }
+        val mode = Button(this).apply { textSize = 17f; text = tr(PROVIDERS[provider]) + " ▾" }
         mode.setOnClickListener {
             AlertDialog.Builder(this).setTitle(tr("Mode AI"))
                 .setSingleChoiceItems(PROVIDERS.map { tr(it) }.toTypedArray(), provider) { d, i ->
@@ -178,7 +178,7 @@ class AiActivity : Activity() {
                 addView(TextView(context).apply { text = tr("Tanya AI"); textSize = 20f; setPadding(16, 16, 0, 0) },
                     LinearLayout.LayoutParams(0, -2, 1f))
                 addView(mode)
-                addView(Button(context).apply { text = "⚙"
+                addView(Button(context).apply { text = "⚙"; textSize = 30f
                     setOnClickListener { startActivity(Intent(context, AiSettingsActivity::class.java)) } })
             })
             addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
