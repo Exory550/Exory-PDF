@@ -13,3 +13,12 @@ GitHub Actions menghasilkan APK rilis **tanpa tanda tangan**. Tanda tangani send
 
 ## Pustaka
 PdfBox-Android dan AndroidX (Apache 2.0), Google ML Kit (bukan open source).
+
+## Support the project
+
+If you find this project useful, you can support its development. Thank you!
+
+- [SociaBuzz](https://sociabuzz.com/exory/tribe)
+- [Saweria](https://saweria.co/exory)
+
+Donations are voluntary and unlock no extra features.
