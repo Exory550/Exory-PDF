@@ -31,15 +31,11 @@ fun Activity.chatText(history: List<Pair<Boolean, String>>, extra: String): Char
     fun mark(span: Any, start: Int) = out.setSpan(span, start, out.length, 33)
     for ((user, message) in history) {
         val start = out.length
-        out.append(if (user) you else "AI").append('\n')
-        mark(StyleSpan(Typeface.BOLD), start)
-        mark(ForegroundColorSpan(color), start)
-        mark(RelativeSizeSpan(0.85f), start)
         val body = out.length
         out.append(if (user) message else markdown(message.trim()))
         if (user) {
             mark(BackgroundColorSpan(color and 0x00FFFFFF or 0x33000000), body)
-            mark(AlignmentSpan.Standard(Layout.Alignment.ALIGN_OPPOSITE), start)
+            mark(AlignmentSpan.Standard(Layout.Alignment.ALIGN_OPPOSITE), body)
         }
         out.append("\n\n")
     }
