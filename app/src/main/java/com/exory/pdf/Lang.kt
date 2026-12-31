@@ -7,6 +7,8 @@ import java.util.Locale
 var languageChoice = 0
 
 private val EN = mapOf(
+    "Anda: " to "You: ",
+    "Keamanan & lainnya" to "Security & more",
     "Bahasa" to "Language",
     "Kembali" to "Back",
     "Semua file" to "All files",

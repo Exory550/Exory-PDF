@@ -7,7 +7,6 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.*
 
-// Layar pembuka: ikon di tengah, "Powered by" di bawah
 fun Activity.showSplash() {
     val dp = resources.displayMetrics.density
     fun px(v: Int) = (v * dp).toInt()
@@ -19,20 +18,18 @@ fun Activity.showSplash() {
         setBackgroundColor(Color.WHITE)
         elevation = px(100).toFloat()
         isClickable = true
-        addView(ImageView(context).apply { setImageResource(R.drawable.ic_fg) },
-            FrameLayout.LayoutParams(px(170), px(170), Gravity.CENTER))
         addView(LinearLayout(context).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            addView(ImageView(context).apply { setImageResource(R.mipmap.ic_launcher) }, px(48), px(48))
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(ImageView(context).apply { setImageResource(R.drawable.ic_fg) }, px(170), px(170))
             addView(TextView(context).apply {
-                text = android.text.SpannableString("Powered by\nExory550").apply {
-                    setSpan(android.text.style.RelativeSizeSpan(1.4f), 11, length, 0)
-                    setSpan(android.text.style.StyleSpan(Typeface.BOLD), 11, length, 0)
-                }
-                textSize = 15f
-                setTextColor(Color.rgb(70, 70, 70))
-                setPadding(px(12), 0, 0, 0)
-            })
+                text = "Exory PDF"; textSize = 26f; typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.rgb(27, 36, 65))
+            }, LinearLayout.LayoutParams(-2, -2).apply { topMargin = -px(28) })
+        }, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        addView(TextView(context).apply {
+            text = "Powered by Exory550"; textSize = 15f
+            setTextColor(Color.rgb(110, 110, 110))
         }, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = px(36) })
     }
     findViewById<ViewGroup>(android.R.id.content).addView(splash, -1, -1)
