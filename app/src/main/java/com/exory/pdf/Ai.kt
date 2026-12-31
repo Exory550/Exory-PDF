@@ -143,7 +143,7 @@ class AiActivity : Activity() {
             send.isEnabled = problem.isEmpty() && document.isNotBlank() && !waiting
         }
         fun render(extra: String = "") {
-            chat.text = markdown(history.joinToString("\n\n") { (user, t) -> (if (user) tr("Anda: ") else "AI: ") + t } + extra)
+            chat.text = chatText(history, extra)
             scroll.post { scroll.fullScroll(ScrollView.FOCUS_DOWN) }
         }
         fun ask(question: String) {
